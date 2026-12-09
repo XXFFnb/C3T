@@ -1,0 +1,227 @@
+{
+  "protocol": "c3t-seed0-fixed-test-review-and-val-dnorm-v1",
+  "static_review": "PASS_MANUAL_STATIC_WITH_OWNER_RUNTIME_GATES",
+  "tasks": [
+    "fixed_TEST_review",
+    "VAL_d_norm_matching"
+  ],
+  "stagea_seed": 0,
+  "finetune_seed": 0,
+  "epoch": 20,
+  "optimizer_updates_in_checkpoints": 1500,
+  "new_optimizer_updates": 0,
+  "C3T_loss_weight_frozen": 0.1,
+  "algorithm_and_existing_checkpoints_frozen": true,
+  "models": {
+    "B": {
+      "path": "dino_sscbe/runs/seed0/B/model_epoch20.pt",
+      "sha256": "39600ff064b927fce36dfdbac6cdbd7327794b8c584d8d31c50a072fa2062eb7",
+      "protocol": "dino-sscbe-cub-seed0-fixed-v1",
+      "state_sha256": "6b095973b175de78898606846171e1e71d9fa79e32d928df193e224dfb4130ee"
+    },
+    "D": {
+      "path": "c3t/runs/seed0/D/model_epoch20.pt",
+      "sha256": "c5bb2f07f7671db8d0e3be875a19f7ff9b2efa05b6ff22b4cec52ad335e535b7",
+      "protocol": "c3t-cub-stagea0-ft0-fixed-v1",
+      "state_sha256": "38c1b2ba2276dda6a17105ffd80e30bfb3084acc11a332c9809042893b6b3165"
+    }
+  },
+  "C0": {
+    "path": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+    "sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+    "strict": true
+  },
+  "base_source_pins": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "concept_consistent_reweight/runs/seed0_fp32_audit_repair/F0/training_audit.json": "2c1ab582b6556fb33aea4d81059c1c38ad7a4dd3da19dce3014b3a190ba0c33c",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "clean_baseline/cub.py": "72cf9ab49cf1175d4fa8486ee55ef1d6323a877b5e32812efb3490305d674f44",
+    "data/cub_loader.py": "53d5d9245f580d10f1e89651c7f9727db14b1192fc8a8480af2fcae4895385f0",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358",
+    "rced/method.py": "11e8cf4e1a4f02b7832199a4270de63b6b7261e15db1b56564a4ed742d3e378d",
+    "dino_sscbe/method.py": "79cacffde0a402b31b45a0e76dd599fbbb07ca40c2998cad76524ddf827beba6",
+    "dino_sscbe/cache_features.py": "92c8ec38788ca7759c777023a039080e992b009a19166a111c3554794b8b2544",
+    "dino_sscbe/train.py": "eca0bfbb744f072a270b0ba8292a0e01967bd4811422a99ec1121b64cc846ebd",
+    "dino_sscbe/evaluate.py": "fd39d23877b427f78b447390eb33ec326a01603c3aeb0207e8de6e1fcc8c44ea",
+    "dino_sscbe/protocol.json": "90fdc9ef63f9271032022926b95186224a112d575c2451dcbd824d958470ce44",
+    "dino_sscbe/README_RUN_BY_OWNER.md": "cd6f13ac1ecc4639ee4a00bb4a0203f6b91f15e1c8d4e825fdc03ce5bb7cfda0",
+    "c3t/method.py": "dc2196159e2432f9445b0496e297f1ffe0c16debe5deaebcbccb5c79cf932d4a",
+    "c3t/train.py": "b228a392f7ae8f05220d5559c0722ab983e277ea43c0c1dff69c9430e166148f",
+    "c3t/evaluate.py": "442467c218af449c4c6a2ab7c1fd54d8b5fc6fb4bb85314fabefe0bd6647bde0",
+    "c3t/protocol.json": "e52c91de6a60a1c34e8d3241b6d332f1c1529c1e583e3d5a693f0998f6a3ac1f",
+    "c3t/README_RUN_BY_OWNER.md": "34283b3d8c0f4a7198d8f3743dc81f3025253d3d4ea05f6d489145245f26832f",
+    "c3t/PREFLIGHT_REVIEW.md": "c97ccf79354553c3b8b3a712fb4dc0fe6d711379edbe8b977f67fa571330a630"
+  },
+  "base_metadata_pins": {
+    "dino_sscbe/runs/seed0/B/training_audit.json": "1fcd5c63c9c8a8a17446f83d1b8b1c621dee74e28ab4815d8f7be196694af6d0",
+    "c3t/runs/seed0/D/training_audit.json": "4bb2aa61541ef243e688153d168ac2c06c3cb465a36a3d2e1c73dd3bb33ded9f",
+    "dino_sscbe/runs/seed0/student_environment.json": "a37640f50255c3424a37549b3a7c8e45bc6addf5c490f22cefc6f8f34a45ded4",
+    "dino_sscbe/runs/seed0/concept_order.json": "cc958839cf3e9c74d83a0995f755786b59dd1499beb05aab0eadb1ee1fd4dd82"
+  },
+  "C3T_gate": {
+    "status": "ALL_FIXED_EPOCH20_COMPLETE",
+    "protocol": "c3t-cub-stagea0-ft0-fixed-v1",
+    "checkpoint_sha256": {
+      "C": "47d4c127e3fc8cee75c4e4ee84d12daef7dcb849c5015574cde54969f93f136e",
+      "D": "c5bb2f07f7671db8d0e3be875a19f7ff9b2efa05b6ff22b4cec52ad335e535b7"
+    },
+    "training_audit_sha256": {
+      "C": "cff2cb9a85a2a22c342b4c4d627011cbd6a6eccead8848782a27aa8377ee2e9f",
+      "D": "4bb2aa61541ef243e688153d168ac2c06c3cb465a36a3d2e1c73dd3bb33ded9f"
+    },
+    "cache_sha256": "93d55e1b53acfbd6c7396a2e18c80574eede90b152c5fd7a1ed38b242c110ecd",
+    "schedule_sha256": "3f02120b16903cd29f1bcb53f78d6dcf294dab91500b787ef109cd06e8bb155f",
+    "attributes_sha256": "f4cc0eed2b8c8380f7fdc5a843a19b5762c56f0fa49a39f9b243d5d9ff542d82",
+    "B_checkpoint_sha256": "39600ff064b927fce36dfdbac6cdbd7327794b8c584d8d31c50a072fa2062eb7",
+    "B_not_retrained": true,
+    "VAL_opened_by_training": false,
+    "TEST_opened": false
+  },
+  "train_manifest": "pce_sscbm/runs/seed0/TRAIN_manifest.csv",
+  "train_manifest_sha256": "aa54d65d439f709efdc719b591fbd2eec4ba0205e54596871156c5cc1f5e06bd",
+  "native_path": "frozen B architecture CLS768->adapter512+ResNet pool512->frozenFC1000->native contexts/probabilities->112x32->c2y200",
+  "inference": {
+    "batch_size": 64,
+    "num_workers": 0,
+    "shuffle": false,
+    "AMP": false,
+    "concept_threshold": 0.5,
+    "GT_in_model_inputs": false
+  },
+  "test": {
+    "output": "c3t_final_audit/runs/seed0/test_review",
+    "historical_run": "pce_sscbm_final_test/runs/seed0_test_once",
+    "source_pins": {
+      "pce_sscbm_final_test/common.py": "2a814ef6bec7e521da8c7d9fd4d703b86c8b83854e86c89ea8166cff2d1275ac",
+      "pce_sscbm_final_test/evaluate.py": "d8747d6b6b2994557af179a091841364f91d473db91b5c734b0e3339a9b6fb9b",
+      "pce_sscbm_final_test/protocol.json": "2ad799ce3c36096b529aeedcdb53eeac267ff1930586556217f182c79912d3f7"
+    },
+    "before_access_pins": {
+      "pce_sscbm_final_test/runs/seed0_test_once/COMPLETE.json": "7fd496ba18789c6de64256fa5d39bba8fcd1388734f131cee95406c46537e057",
+      "pce_sscbm_final_test/runs/seed0_test_once/PREDICTIONS_COMPLETE.json": "37e2b9e6cc2e9bd593ac418f3b515a67d9393e120bbd5dd4812d549f3af8528c",
+      "pce_sscbm_final_test/runs/seed0_test_once/FROZEN_BEFORE_TEST.json": "b01622eface19050802a1ad7ad693876e42b0dee7569c1b45e25bc3f8dff0f0b",
+      "pce_sscbm_final_test/runs/seed0_test_once/TEST_first_read_fingerprint.json": "7f7b35248d75859d785adcde97fd5c3da1115a5af08e496becf89c0875162f2d",
+      "pce_sscbm_final_test/runs/seed0_test_once/native_and_freeze_audit.json": "481c4d9ecbbe1c5a7f53cd40fa0002530c2235ea67b25e6609dd0af5e9f3a7c9",
+      "pce_sscbm_final_test/runs/seed0_test_once/checkpoint_and_model_audit.json": "ae3f98ba5634c43a498c12f89e4bd6bd94f9071385dfaace33777cebe3789de4",
+      "pce_sscbm_final_test/runs/seed0_test_once/environment.json": "a37640f50255c3424a37549b3a7c8e45bc6addf5c490f22cefc6f8f34a45ded4",
+      "pce_sscbm_final_test/runs/seed0_test_once/report/TEST_metrics.csv": "33c647260062e0954551f405520dc40cbd9401ccdfb0ad67d8c4a1407a0d3aa8",
+      "pce_sscbm_final_test/runs/seed0_test_once/split_and_duplicate_audit.json": "b87627023d49add0962a74ea11ae6f9b26fc07ac02dbb68fd3da085798eab6ed"
+    },
+    "after_access_pins": {
+      "pce_sscbm_final_test/runs/seed0_test_once/TEST_manifest.csv": "f15e67514a6c6884a72466b54aad6a42cbe1dbc091d8449dab41e3747706ab10",
+      "pce_sscbm_final_test/runs/seed0_test_once/TEST_predictions.npz": "8280964147648587a8b2ab44adb08bf05747f16817558b9e6831667b04d0fbfa"
+    },
+    "loader_config": {
+      "train_manifest": "pce_sscbm/runs/seed0/TRAIN_manifest.csv",
+      "train_manifest_sha256": "aa54d65d439f709efdc719b591fbd2eec4ba0205e54596871156c5cc1f5e06bd",
+      "VAL_identity_csv": "pce_sscbm/runs/seed0/evaluation/VAL_image_predictions.csv",
+      "VAL_identity_csv_sha256": "cd71ffae2d416b12a1e06fd06acde7228c062c3ee4f69fd6cfc9f6453368aa8e",
+      "VAL_identity_npz": "dino_sscbe/runs/seed0/evaluation/VAL_DINO_features.npz",
+      "VAL_identity_npz_sha256": "5880a7c9391277eca11c882b5d94191b7c4ed4a627223e220ac361670929cdc1",
+      "TEST_pickle": "data/CUB_200_2011/class_attr_data_10/test.pkl",
+      "TEST_pickle_expected_sha256": "bacb03f72e5a9bc0bfe7c882b5d39ad62cab42b7ddf6f4eaba8cf25d9464ea49",
+      "official_registry_paths": [
+        "data/CUB_200_2011/train_test_split.txt",
+        "data/CUB_200_2011/images.txt",
+        "data/CUB_200_2011/image_class_labels.txt"
+      ],
+      "PCE_run": "pce_sscbm/runs/seed0"
+    },
+    "official_registry_sha256": {
+      "data/CUB_200_2011/train_test_split.txt": "8bbbfcc09b4d3c9c6e3e40c9874bd863eb6658f4f456e472df1b33d3403d2600",
+      "data/CUB_200_2011/images.txt": "e1cfc5ed1f4bd1b838040784b6f75c44f7a25d9b31707a3adab49ec694618c1f",
+      "data/CUB_200_2011/image_class_labels.txt": "e9df8c96d897994a245746fe2c98914b9b31f5342bddc6e8b06bdfbf45e49b02"
+    },
+    "expected_images": 5794,
+    "expected_B_metrics": {
+      "Overall": 0.7749395926820849,
+      "Macro_F1": 0.7762252427624603,
+      "Balanced": 0.7764839352323769,
+      "Worst": 0.23333333333333334,
+      "correct": 4490,
+      "ClassLevel_concept_accuracy": 0.9298674121011884,
+      "ClassLevel_concept_macro_F1": 0.7871431576880984
+    },
+    "identical_order_required": true,
+    "ID_reordering_or_intersection_allowed": false,
+    "B_inference": "frozen read-only replay; require all historical B top1 and task/concept metrics reproduced; baseline remains saved historical B",
+    "baseline_or_schema_mismatch": "STOP_AND_REPORT; no pairing, reordering, substitution, training or resampling",
+    "TEST_feature_cache": false,
+    "official_DINO_no_fallback": true,
+    "historical_project_TEST_exposure": true,
+    "pristine_blind_TEST_claim_allowed": false,
+    "no_method_or_epoch_or_hyperparameter_selection_from_TEST": true
+  },
+  "norm": {
+    "image_identity_reference": {
+      "path": "clean_baseline/runs/stagea_seed0_numeric_repair/knn_sources.json",
+      "sha256": "ca0bc4d4c7202424c36ec78f8f425e3970a6695c2214a3fbf2b9b93f3ad02d53",
+      "historical_sha256_source": "clean_baseline/runs/stagea_seed0_numeric_repair/delivery_sha256.txt",
+      "use": "only existing input_sha256 image-identity mapping; no KNN arrays or concept supervision"
+    },
+    "output": "c3t_final_audit/runs/seed0/val_norm_match",
+    "images": 1198,
+    "TEST_access": false,
+    "training_or_head_refit": false,
+    "eps": 1e-12,
+    "computation_dtype": "float64 contexts/scales; cast native z to original head float32",
+    "definition": "m=(e_positive+e_negative)/2; d=(e_positive-e_negative)/2; z=m+(2*p-1)*d",
+    "conditions": [
+      "B_NATIVE",
+      "D_NATIVE",
+      "D_DNORM_TO_B",
+      "B_DNORM_TO_D"
+    ],
+    "A": "D own m,p,d direction,head; target B same image/concept ||d||",
+    "B": "B own m,p,d direction,head; target D same image/concept ||d||",
+    "matching": "d_original*(target_norm/(original_norm+eps)); no searched scale",
+    "zero_source_positive_target": "keep exact zero; direction undefined and exact norm matching impossible; report every slot, exclude no images",
+    "zero_target": "zero matched d",
+    "near_zero_source": "0<norm<=eps uses the fixed formula; explicitly report epsilon attenuation and norm residual",
+    "competitor": "highest nontrue class from unmodified B native logits; fixed per image across all four conditions",
+    "reconstruction": {
+      "embedding_atol": 0.00001,
+      "embedding_rtol": 0.00001,
+      "double_atol": 1e-10,
+      "double_rtol": 1e-10,
+      "original_top1_must_reproduce": true
+    },
+    "no_causal_or_training_control_claim": true,
+    "cached_VAL_CLS": "dino_sscbe/runs/seed0/evaluation/VAL_DINO_features.npz",
+    "cached_VAL_CLS_sha256": "5880a7c9391277eca11c882b5d94191b7c4ed4a627223e220ac361670929cdc1",
+    "reference_run": "c3t_finetune_seeds/runs/stagea0_ft123",
+    "reference_pins": {
+      "c3t_finetune_seeds/runs/stagea0_ft123/evaluation/VAL_predictions.npz": "cfb850a315cd8c8486088f527cad886055a32b402377b36efa1966bfe2e66607",
+      "c3t_finetune_seeds/runs/stagea0_ft123/evaluation/metrics.csv": "343783a95c9eacb45ca7898395e0d4392db0f98221dfd5034e3d960a7cad0c0d",
+      "c3t_finetune_seeds/runs/stagea0_ft123/evaluation/checkpoint_identities.json": "b568ea5594a17a7519b46211dd9283a6292bc2fc1f96c153fe366aba6a11bca6",
+      "c3t_finetune_seeds/runs/stagea0_ft123/evaluation/audit.json": "5feb45a7f96f3eb722070f5da0f433ee04497ad915f83a8f28bbe96d56dcc6bc"
+    },
+    "expected_seed0_metrics": {
+      "B": {
+        "Overall": 0.7554257095158597,
+        "Macro_F1": 0.7464722480821553,
+        "Balanced": 0.7644126984126984,
+        "ClassLevel_concept_accuracy": 0.9284819937991892,
+        "ClassLevel_concept_macro_F1": 0.7851446971268887
+      },
+      "D": {
+        "Overall": 0.7787979966611018,
+        "Macro_F1": 0.767091424814722,
+        "Balanced": 0.7836549422799421,
+        "ClassLevel_concept_accuracy": 0.9284670880038158,
+        "ClassLevel_concept_macro_F1": 0.7851732549039784
+      }
+    }
+  },
+  "no_new_algorithm_or_training_or_parameter_search": true,
+  "assistant_execution": "FORBIDDEN; owner executes every command"
+}

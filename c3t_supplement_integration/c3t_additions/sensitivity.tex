@@ -1,0 +1,26 @@
+We retain the original VAL1198 evaluation and the earlier VAL1197 check
+(exclude 3310). VAL1196 excludes exactly 3310 and 10474, using the same
+ID mask for every method and seed. Task results use the saved historical GPU
+predictions. The exclusions require neither retraining nor inference.
+All three masks retain task support for all 200 classes.
+
+B is the DINO-Adapter baseline, C adds the labeled-concept BCE control,
+D is C3T Top-1, and M is C3T Top-3. Each CUB endpoint uses the same
+StageA0 initialization and a fixed epoch-20 fine-tuning budget of 1,500
+updates. FT0--FT3 differ in fine-tuning randomness and share the validation
+images. Tables report the unweighted mean and sample standard deviation
+across these four seeds. For a contrast, we subtract within seed before
+computing either statistic. We express accuracy differences in percentage
+points (pp).
+
+Table~\ref{tab:c3t-add-task} gives the absolute and paired task results
+under all three masks. On VAL1196, D and M exceed B in overall accuracy by
+\(1.7140\pm0.6636\) and \(2.2575\pm0.4923\) pp. Removing both images
+preserves the direction of all 12 four-seed mean task contrasts against
+VAL1198 (four comparisons and three metrics). FT2 still loses
+0.5165 pp in macro-F1 and 0.5148 pp in balanced accuracy for D versus C.
+M versus C loses 0.1828 pp in macro-F1 on that seed.
+Table~\ref{tab:c3t-add-task-seeds} includes these individual comparisons.
+The three masks describe sensitivity on the same development split.
+
+\input{c3t_additions/tables/task}

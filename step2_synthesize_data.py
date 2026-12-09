@@ -1,9 +1,10 @@
 # ==========================================================================================
-# SSCBM + D-CGFS 研究项目 - 步骤 2: 在特征空间合成新样本并可视化
+# SSCBM + D-CGFS 研究项目 - 步骤 2: 在特征空间合成新样本并生成诊断可视化
 #
 # 核心目标：
 # 利用步骤 1 生成的区域掩码，在特征空间中执行“概念引导的语义合成”。
-# 同时，在图像空间中模拟这一过程，生成可供直观观察的合成图片。
+# D-CGFS 不反推或生成真实图像；可视化图片仅是用于检查 target-base pair、
+# mask 覆盖和融合区域的诊断性像素代理，不作为方法优化目标或论文中的生成结果。
 #
 # 工作流程：
 # 1. 加载预训练的 SSCBM 模型，用于提取图像的深层特征图。
@@ -14,8 +15,8 @@
 # 4. 在训练循环中，执行以下操作：
 #    a. (特征空间) 提取特征图，通过 D-CGFS 模块融合，生成“合成特征图”。
 #    b. (特征空间) 使用目标类先验标签，并用目标类置信度与概念一致性过滤合成样本。
-#    c. (图像空间) 调用 `save_visual_synthesis` 函数，将被替换区域的像素进行融合，
-#       生成并保存一张可视化的合成图像。
+#    c. (诊断可视化) 调用 `save_visual_synthesis` 函数，用像素级代理展示 mask 覆盖区域，
+#       便于人工检查 pair 与 mask；该图片不是 F_syn 的反演结果。
 #    d. 保存“合成特征图”、目标类先验标签和判别概念监督到 .pt 文件，供步骤 3 使用。
 # 5. 记录元数据到 CSV 文件。
 #
@@ -26,17 +27,18 @@
 import torch
 import os
 import argparse
+import json
 import pandas as pd
 import numpy as np
 from PIL import Image
 from torch.utils.data import Dataset, DataLoader
 from models.sscbm import SSCBM
 from models.dcgfs_modules import ConceptLocator, ConceptGatedFuser
-from torchvision import transforms
 from torchvision.models import resnet34
 from train.utils import wrap_pretrained_model
 from dcgfs_config import METHOD_ACRONYM, normalize_method_name
 from dataset_specs import build_sscbm, load_dataset_config, load_dataset_spec
+from data.transforms import build_model_transform, describe_transform
 
 # --- 1. 全局配置 ---
 AUX_DIR = "data/D-CGFS_Auxiliary"
@@ -44,7 +46,7 @@ DATA_ROOT = "data/CUB_200_2011"
 IMAGE_SUBDIR = "images"
 CLASS_ID_OFFSET = 1
 GEN_DATA_DIR = "generated_data"
-# 新增一个目录，专门用于存放合成的图片
+# 存放诊断性像素代理图。目录名保留 synthesized_images 以兼容已有实验产物。
 SYN_IMG_DIR = os.path.join(GEN_DATA_DIR, "synthesized_images")
 os.makedirs(GEN_DATA_DIR, exist_ok=True)
 os.makedirs(SYN_IMG_DIR, exist_ok=True)
@@ -78,12 +80,16 @@ def parse_args():
         - fixed_alpha: 用固定 alpha 融合，检验动态概念门控是否必要。
         - pair_topk_filter: 不使用绝对 target_prob 硬阈值，而是在每个 target-base pair 内
           按质量分数选择 top-k 样本，作为新的主方法候选。
+        - random_concept: 保持每个样本的判别概念数量，但随机替换概念索引。
+        - generic_mix: 随机空间区域上的固定 alpha 特征混合，不使用概念引导。
+        - no_localization: 使用全空间区域，检验定位区域是否是必要机制。
     """
     parser = argparse.ArgumentParser(description=f"{METHOD_ACRONYM} 合成数据生成与消融实验")
     parser.add_argument("--dataset", default="CUB-200-2011", choices=["CUB-200-2011", "AwA2", "PBC", "7pt"])
     parser.add_argument("--checkpoint", default=None, help="Baseline SSCBM checkpoint；不填使用数据集默认路径。")
     parser.add_argument("--aux-dir", default=None, help="step1 生成的辅助映射目录；不填使用数据集默认目录。")
     parser.add_argument("--seed", type=int, default=42, help="随机种子；控制 DataLoader shuffle 和随机 mask 消融。")
+    parser.add_argument("--protocol-mode", default="legacy", choices=["legacy", "protocol_fixed"])
     parser.add_argument("--ablation-mode", default="dcgfs", choices=[
         "dcgfs",
         "cgens",
@@ -93,8 +99,26 @@ def parse_args():
         "no_concept_filter",
         "fixed_alpha",
         "pair_topk_filter",
+        "random_concept",
+        "generic_mix",
+        "no_localization",
     ])
+    parser.add_argument(
+        "--pair-randomize",
+        action="store_true",
+        help="诊断 control：target 保持当前 pair，base 从另一个 pair 取样；默认关闭。",
+    )
     parser.add_argument("--samples-per-pair", type=int, default=2000)
+    parser.add_argument(
+        "--matched-counts-csv",
+        default="",
+        help="诊断 control 专用：按该 metadata CSV 的 pair_id 样本数做随机匹配。",
+    )
+    parser.add_argument(
+        "--matched-sources-csv",
+        default="",
+        help="Phase 3A：按 V0 metadata 顺序复用相同源图、mask 和概念监督，仅重算指定 fusion。",
+    )
     parser.add_argument("--output-dir", default=GEN_DATA_DIR)
     parser.add_argument("--fixed-alpha", type=float, default=0.7)
     parser.add_argument(
@@ -104,6 +128,15 @@ def parse_args():
         help=(
             "D-CGFS 特征融合方式。aligned_pool 先池化目标判别区域，再注入基座 mask 区域；"
             "old_spatial 保留当前主方法使用的同位置 masked feature 相加逻辑。"
+        ),
+    )
+    parser.add_argument(
+        "--synthetic-path",
+        choices=["detached", "on_the_fly"],
+        default="detached",
+        help=(
+            "合成样本保存路径。detached 保存 legacy 特征载荷；on_the_fly 额外保存"
+            " target/base 图像和 mask 源路径，供 Step3 通过 student model 可微重建。"
         ),
     )
     parser.add_argument(
@@ -214,7 +247,7 @@ class SynthesisDataset(Dataset):
         - discriminative_concepts 记录当前 pair 使用了哪些判别概念生成 mask。
         - target_concept_proto/base_concept_proto 用于判断合成样本概念预测是否更像目标类。
     """
-    def __init__(self, target_csv, base_csv, transform, samples_per_pair=2000):
+    def __init__(self, target_csv, base_csv, transform, samples_per_pair=2000, pair_randomize=False):
         self.targets = pd.read_csv(target_csv)
         self.bases = pd.read_csv(base_csv)
         self.transform = transform
@@ -222,6 +255,7 @@ class SynthesisDataset(Dataset):
         # 每个 target-base pair 生成多少条合成样本。
         # 总合成样本数 = samples_per_pair * pair 数量。
         self.samples_per_pair = samples_per_pair
+        self.pair_randomize = bool(pair_randomize)
 
         required_cols = {
             "pair_id",
@@ -258,7 +292,10 @@ class SynthesisDataset(Dataset):
         pair_id = self.pair_ids[idx % len(self.pair_ids)]
         pair_idx = idx // len(self.pair_ids)
         target_rows = self.targets[self.targets["pair_id"] == pair_id]
-        base_rows = self.bases[self.bases["pair_id"] == pair_id]
+        base_pair_id = pair_id
+        if self.pair_randomize and len(self.pair_ids) > 1:
+            base_pair_id = self.pair_ids[(self.pair_ids.index(pair_id) + 1) % len(self.pair_ids)]
+        base_rows = self.bases[self.bases["pair_id"] == base_pair_id]
 
         t_row = target_rows.iloc[pair_idx % len(target_rows)]
         b_row = base_rows.iloc[pair_idx % len(base_rows)]
@@ -283,7 +320,7 @@ class SynthesisDataset(Dataset):
         b_mask = torch.from_numpy(np.array(b_mask) / 255.0).float().unsqueeze(0)
 
         # 将原始路径、掩码路径和 pair 元信息也一并返回：
-        # - 路径用于保存可视化合成图；
+        # - 路径用于保存诊断性像素代理图；
         # - pair/class 元信息用于写入 generated_data/synthesized_metadata.csv。
         target_class = int(t_row.get("target_class", t_row["class"]))
         base_class = int(b_row.get("base_class", b_row["class"]))
@@ -296,6 +333,44 @@ class SynthesisDataset(Dataset):
             t_img_path, b_img_path, t_mask_path, b_mask_path,
             int(pair_id), target_class, base_class, discriminative_concepts,
             target_concept_proto, base_concept_proto,
+        )
+
+
+class MatchedSourceSynthesisDataset(Dataset):
+    """Replay the exact source samples retained by the reference synthesis."""
+
+    def __init__(self, metadata_csv, transform):
+        self.metadata = pd.read_csv(metadata_csv)
+        self.reference_dir = os.path.dirname(os.path.abspath(metadata_csv))
+        self.transform = transform
+        if self.metadata.empty:
+            raise ValueError(f"matched source CSV has no rows: {metadata_csv}")
+
+    def __len__(self):
+        return len(self.metadata)
+
+    def __getitem__(self, index):
+        payload = torch.load(
+            os.path.join(self.reference_dir, self.metadata.iloc[index]["feat_path"]),
+            map_location="cpu",
+        )
+        target_path = payload["target_src_path"]
+        base_path = payload["base_src_path"]
+        target_mask_path = payload["target_mask_path"]
+        base_mask_path = payload["base_mask_path"]
+        target_image = self.transform(Image.open(target_path).convert("RGB"))
+        base_image = self.transform(Image.open(base_path).convert("RGB"))
+        target_mask = Image.open(target_mask_path).convert("L").resize(MASK_RES)
+        base_mask = Image.open(base_mask_path).convert("L").resize(MASK_RES)
+        target_mask = torch.from_numpy(np.asarray(target_mask, dtype=np.float32) / 255.0).unsqueeze(0)
+        base_mask = torch.from_numpy(np.asarray(base_mask, dtype=np.float32) / 255.0).unsqueeze(0)
+        target_proto = ";".join(str(value) for value in payload["target_concept_proto"].tolist())
+        base_proto = ";".join(str(value) for value in payload["base_concept_proto"].tolist())
+        return (
+            target_image, target_mask, base_image, base_mask,
+            target_path, base_path, target_mask_path, base_mask_path,
+            int(payload["pair_id"]), int(payload["target_class"]), int(payload["base_class"]),
+            payload["discriminative_concepts"], target_proto, base_proto,
         )
 
 
@@ -414,6 +489,26 @@ def randomize_mask_like(mask):
     return random_mask
 
 
+def randomize_concept_supervision(target_proto, concept_mask):
+    """Keep each row's mask cardinality while sampling unrelated concept indices."""
+    random_mask = torch.zeros_like(concept_mask)
+    for row_idx in range(concept_mask.size(0)):
+        active_count = int(concept_mask[row_idx].sum().item())
+        active_count = max(1, min(active_count, concept_mask.size(1)))
+        indices = torch.randperm(concept_mask.size(1), device=concept_mask.device)[:active_count]
+        random_mask[row_idx, indices] = 1.0
+    random_targets = target_proto * random_mask
+    return random_targets, random_mask
+
+
+def concept_mask_to_strings(concept_mask):
+    """Serialize the effective concept intervention for control metadata."""
+    return [
+        ";".join(str(int(index)) for index in torch.where(row > 0.5)[0].detach().cpu().tolist())
+        for row in concept_mask
+    ]
+
+
 def fixed_alpha_fusion(base_feature_map, base_mask, target_concept_features, alpha):
     """
     固定 alpha 融合消融。
@@ -436,13 +531,16 @@ def fixed_alpha_fusion(base_feature_map, base_mask, target_concept_features, alp
 
 def save_visual_synthesis(t_path, b_path, b_mask_path, alpha, save_path):
     """
-    在图像空间模拟特征融合过程，生成一张可视化的合成图片。
+    生成一张诊断性像素代理图，用于检查 target-base pair 和 mask 区域。
+
+    注意：D-CGFS 的有效训练样本是中间特征 F_syn，不是这里保存的图片。
+    该函数不进行 feature inversion，也不生成 photorealistic synthetic image。
     Args:
         t_path (str): 原始目标图像的路径。
         b_path (str): 原始基座图像的路径。
         b_mask_path (str): 基座图像对应的、在步骤 1 中生成的 *原始尺寸* 掩码路径。
-        alpha (float): 图像空间可视化用的融合权重，对应 ConceptGatedFuser 产生的 gate。
-        save_path (str): 合成图像的保存路径。
+        alpha (float): 诊断可视化用的融合权重，对应 ConceptGatedFuser 产生的 gate。
+        save_path (str): 诊断可视化图片的保存路径。
     """
     t_img_orig = Image.open(t_path).convert('RGB')
     b_img = Image.open(b_path).convert('RGB')
@@ -460,7 +558,7 @@ def save_visual_synthesis(t_path, b_path, b_mask_path, alpha, save_path):
     # 将掩码扩展到 3 个颜色通道
     mask_3d = np.expand_dims(mask_arr, axis=2)
 
-    # --- 图像空间融合 ---
+    # --- 诊断性像素代理融合 ---
     # 1. 提取基座图像中将被替换的区域
     base_region = b_arr * mask_3d
     # 2. 提取目标图像中用于“粘贴”的区域
@@ -567,6 +665,7 @@ def save_synthetic_sample(
         concept_targets,
         concept_mask,
         target_proto,
+        base_proto,
         pair_ids,
         target_classes,
         base_classes,
@@ -577,6 +676,7 @@ def save_synthetic_sample(
         fusion_gate,
         t_paths,
         b_paths,
+        t_mask_paths,
         b_mask_paths,
         sample_idx,
         filter_mode,
@@ -600,9 +700,14 @@ def save_synthetic_sample(
         'concepts': concept_targets[sample_idx].cpu(),
         'concept_mask': concept_mask[sample_idx].cpu(),
         'target_concept_proto': target_proto[sample_idx].cpu(),
+        'base_concept_proto': base_proto[sample_idx].cpu(),
         'pair_id': int(pair_ids[sample_idx].item()),
         'target_class': int(target_classes[sample_idx].item()),
         'base_class': int(base_classes[sample_idx].item()),
+        'target_src_path': t_paths[sample_idx],
+        'base_src_path': b_paths[sample_idx],
+        'target_mask_path': t_mask_paths[sample_idx],
+        'base_mask_path': b_mask_paths[sample_idx],
         'discriminative_concepts': discriminative_concepts[sample_idx],
         'target_prob': target_probs[sample_idx].cpu(),
         'concept_sim_target': sim_target[sample_idx].cpu(),
@@ -634,6 +739,8 @@ def save_synthetic_sample(
         "fusion_gate": float(fusion_gate[sample_idx].reshape(-1).item()),
         "target_src": os.path.basename(t_paths[sample_idx]),
         "base_src": os.path.basename(b_paths[sample_idx]),
+        "target_mask_src": t_mask_paths[sample_idx],
+        "base_mask_src": b_mask_paths[sample_idx],
         "label": synthetic_labels[sample_idx].item(),
         "filter_mode": filter_mode,
     }
@@ -648,6 +755,7 @@ def build_pair_topk_payload(
         concept_targets,
         concept_mask,
         target_proto,
+        base_proto,
         pair_ids,
         target_classes,
         base_classes,
@@ -661,6 +769,7 @@ def build_pair_topk_payload(
         fusion_gate,
         t_paths,
         b_paths,
+        t_mask_paths,
         b_mask_paths,
         sample_idx,
 ):
@@ -672,7 +781,7 @@ def build_pair_topk_payload(
     放到内存中，最后统一排序、截断并保存。
 
     这里把张量立即搬到 CPU，避免长时间占用 GPU 显存；路径和标量元信息用于最后保存
-    .pt 特征文件、可视化图片和 metadata。
+    .pt 特征文件、诊断可视化图片和 metadata。
     """
     pair_id = int(pair_ids[sample_idx].item())
     target_class = int(target_classes[sample_idx].item())
@@ -690,6 +799,7 @@ def build_pair_topk_payload(
         "concepts": concept_targets[sample_idx].cpu(),
         "concept_mask": concept_mask[sample_idx].cpu(),
         "target_concept_proto": target_proto[sample_idx].cpu(),
+        "base_concept_proto": base_proto[sample_idx].cpu(),
         "discriminative_concepts": discriminative_concepts[sample_idx],
         "target_prob": float(target_probs[sample_idx].item()),
         "base_prob": float(base_probs[sample_idx].item()),
@@ -699,6 +809,8 @@ def build_pair_topk_payload(
         "fusion_gate": fusion_gate[sample_idx].reshape(-1).cpu(),
         "target_src_path": t_paths[sample_idx],
         "base_src_path": b_paths[sample_idx],
+        "target_mask_path": t_mask_paths[sample_idx],
+        "base_mask_path": b_mask_paths[sample_idx],
         "source_pair_key": (
             os.path.basename(t_paths[sample_idx]),
             os.path.basename(b_paths[sample_idx]),
@@ -772,7 +884,7 @@ def select_pair_topk_candidates(
     return selected
 
 
-def save_pair_topk_payload(record_id, gen_data_dir, syn_img_dir, payload):
+def save_pair_topk_payload(record_id, gen_data_dir, syn_img_dir, payload, filter_mode="pair_topk"):
     """
     保存 pair_topk_filter 最终选中的样本。
 
@@ -789,9 +901,14 @@ def save_pair_topk_payload(record_id, gen_data_dir, syn_img_dir, payload):
         'concepts': payload["concepts"],
         'concept_mask': payload["concept_mask"],
         'target_concept_proto': payload["target_concept_proto"],
+        'base_concept_proto': payload["base_concept_proto"],
         'pair_id': payload["pair_id"],
         'target_class': payload["target_class"],
         'base_class': payload["base_class"],
+        'target_src_path': payload["target_src_path"],
+        'base_src_path': payload["base_src_path"],
+        'target_mask_path': payload["target_mask_path"],
+        'base_mask_path': payload["base_mask_path"],
         'discriminative_concepts': payload["discriminative_concepts"],
         'target_prob': torch.tensor(payload["target_prob"]),
         'base_prob': torch.tensor(payload["base_prob"]),
@@ -799,7 +916,7 @@ def save_pair_topk_payload(record_id, gen_data_dir, syn_img_dir, payload):
         'concept_sim_base': torch.tensor(payload["concept_sim_base"]),
         'fusion_gate': payload["fusion_gate"],
         'pair_quality_score': torch.tensor(payload["score"]),
-        'filter_mode': "pair_topk",
+        'filter_mode': filter_mode,
     }, feat_save_path)
 
     img_save_path = os.path.join(syn_img_dir, f"syn_{record_id}.jpg")
@@ -828,8 +945,10 @@ def save_pair_topk_payload(record_id, gen_data_dir, syn_img_dir, payload):
         "fusion_gate": float(payload["fusion_gate"].reshape(-1).item()),
         "target_src": os.path.basename(payload["target_src_path"]),
         "base_src": os.path.basename(payload["base_src_path"]),
+        "target_mask_src": payload["target_mask_path"],
+        "base_mask_src": payload["base_mask_path"],
         "label": int(payload["label"].item()),
-        "filter_mode": "pair_topk",
+        "filter_mode": filter_mode,
     }
 
 
@@ -841,6 +960,10 @@ def run_synthesis(args=None):
     if args is None:
         args = parse_args()
     args.ablation_mode = normalize_method_name(args.ablation_mode)
+    if args.matched_sources_csv and (
+        args.matched_counts_csv or args.pair_randomize or args.ablation_mode != "pair_topk_filter"
+    ):
+        raise ValueError("matched source replay requires pair_topk_filter without randomized controls")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     spec = load_dataset_spec(
@@ -874,6 +997,8 @@ def run_synthesis(args=None):
     print(f"当前 checkpoint: {spec.checkpoint_path}")
     print(f"合成数据输出目录: {gen_data_dir}")
     print(f"当前计算设备: {DEVICE}")
+    if args.pair_randomize:
+        print("诊断 control: pair-randomize 已启用（仅本次显式命令生效）")
     if args.ablation_mode == "pair_topk_filter":
         print(
             "pair_topk_filter 设置: "
@@ -920,24 +1045,69 @@ def run_synthesis(args=None):
     fuser = ConceptGatedFuser().to(DEVICE)
 
     print("\n步骤 3: 正在准备用于合成的数据加载器...")
-    transform = transforms.Compose([
-        transforms.Resize((299, 299)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    ])
-    dataset = SynthesisDataset(
-        os.path.join(AUX_DIR, "concept_region_mapping.csv"),
-        os.path.join(AUX_DIR, "base_sample_regions.csv"),
-        transform,
-        samples_per_pair=args.samples_per_pair,
+    transform = build_model_transform(
+        spec.name,
+        split="eval",
+        protocol_mode=args.protocol_mode,
+        deterministic=True,
     )
-    dataloader = DataLoader(dataset, batch_size=8, shuffle=True)
+    with open(os.path.join(gen_data_dir, "step2_protocol_config.json"), "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "script": "step2_synthesize_data.py",
+                "dataset": spec.name,
+                "protocol_mode": args.protocol_mode,
+                "seed": args.seed,
+                "ablation_mode": args.ablation_mode,
+                "pair_randomize": bool(args.pair_randomize),
+                "fusion_mode": args.fusion_mode,
+                "synthetic_path": args.synthetic_path,
+                "synthesis_task_concept_source": args.synthesis_task_concept_source,
+                "pair_topk": args.pair_topk,
+                "matched_counts_csv": args.matched_counts_csv,
+                "matched_sources_csv": args.matched_sources_csv,
+                "arguments": vars(args),
+                "pair_score_target_weight": args.pair_score_target_weight,
+                "pair_score_base_weight": args.pair_score_base_weight,
+                "aux_dir": AUX_DIR,
+                "checkpoint": spec.checkpoint_path,
+                "transform": describe_transform(
+                    spec.name,
+                    split="eval",
+                    protocol_mode=args.protocol_mode,
+                    deterministic=True,
+                ),
+            },
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
+    if args.matched_sources_csv:
+        dataset = MatchedSourceSynthesisDataset(args.matched_sources_csv, transform)
+    else:
+        dataset = SynthesisDataset(
+            os.path.join(AUX_DIR, "concept_region_mapping.csv"),
+            os.path.join(AUX_DIR, "base_sample_regions.csv"),
+            transform,
+            samples_per_pair=args.samples_per_pair,
+            pair_randomize=args.pair_randomize,
+        )
+    dataloader = DataLoader(dataset, batch_size=8, shuffle=not bool(args.matched_sources_csv))
 
     synthesized_records = []
     candidate_records = []
     # pair_topk_candidates 只在 pair_topk_filter 模式使用。
     # key 是 pair_id，value 是该 pair 内通过概念一致性过滤的候选样本。
     pair_topk_candidates = {}
+    matched_counts = None
+    if args.matched_counts_csv:
+        reference = pd.read_csv(args.matched_counts_csv)
+        matched_counts = reference.groupby("pair_id").size().to_dict()
+        if not matched_counts:
+            raise ValueError(f"matched counts CSV has no rows: {args.matched_counts_csv}")
+    collect_pair_candidates = (
+        args.ablation_mode == "pair_topk_filter" or matched_counts is not None
+    )
     strict_keep_count = 0
     fallback_keep_count = 0
     pair_topk_keep_count = 0
@@ -950,7 +1120,7 @@ def run_synthesis(args=None):
         # 后面的路径和类别信息只用于可视化保存与 metadata 记录。
         (
             t_img, t_mask, b_img, b_mask,
-            t_paths, b_paths, _, b_mask_paths,
+            t_paths, b_paths, t_mask_paths, b_mask_paths,
             pair_ids, target_classes, base_classes, discriminative_concepts,
             target_proto_strings, base_proto_strings,
         ) = batch
@@ -965,6 +1135,16 @@ def run_synthesis(args=None):
             target_proto,
             DEVICE,
         )
+        if args.ablation_mode == "random_concept":
+            concept_targets, concept_mask = randomize_concept_supervision(
+                target_proto,
+                concept_mask,
+            )
+        if args.ablation_mode == "generic_mix":
+            # Unguided control: fixed-alpha spatial mixing only.  The synthetic
+            # training sample carries no concept intervention or concept loss.
+            concept_targets = torch.zeros_like(target_proto)
+            concept_mask = torch.zeros_like(target_proto)
         if args.ablation_mode == "all_concepts_mask":
             # all concepts mask 消融：
             # 不再只使用目标类强于基座类的判别概念 D，而是让全部概念都参与门控和监督。
@@ -977,6 +1157,16 @@ def run_synthesis(args=None):
             # 保持 mask 面积近似不变，但打乱空间位置，检验空间概念定位是否真的有效。
             t_mask = randomize_mask_like(t_mask)
             b_mask = randomize_mask_like(b_mask)
+        if args.ablation_mode == "no_localization":
+            t_mask = torch.ones_like(t_mask)
+            b_mask = torch.ones_like(b_mask)
+        if args.ablation_mode == "generic_mix":
+            t_mask = randomize_mask_like(t_mask)
+            b_mask = randomize_mask_like(b_mask)
+
+        metadata_discriminative_concepts = list(discriminative_concepts)
+        if args.ablation_mode in {"random_concept", "generic_mix"}:
+            metadata_discriminative_concepts = concept_mask_to_strings(concept_mask)
 
         res_t = model._forward(t_img, output_embeddings=True, output_feature_map=True)
         res_b = model._forward(b_img, output_embeddings=True, output_feature_map=True)
@@ -1069,7 +1259,7 @@ def run_synthesis(args=None):
         )
 
         # 2. ConceptGatedFuser: 用判别概念差异生成门控 G_D，再融合目标/基座特征。
-        if args.ablation_mode == "fixed_alpha":
+        if args.ablation_mode in {"fixed_alpha", "generic_mix"}:
             fused_feat, fusion_gate = fixed_alpha_fusion(
                 b_feat_permuted,
                 b_mask,
@@ -1133,12 +1323,33 @@ def run_synthesis(args=None):
                 "base_src": os.path.basename(b_paths[row_idx]),
             })
 
-        if args.ablation_mode == "pair_topk_filter":
+        if args.matched_sources_csv:
+            for sample_index in range(t_img.size(0)):
+                payload = build_pair_topk_payload(
+                    fused_feat_in, synthesis_pos_emb, synthesis_neg_emb, c_sem_b,
+                    synthetic_labels, concept_targets, concept_mask, target_proto, base_proto,
+                    pair_ids, target_classes, base_classes, metadata_discriminative_concepts,
+                    target_probs, base_probs, sim_target, sim_base, concept_delta,
+                    pair_quality_scores, fusion_gate, t_paths, b_paths,
+                    t_mask_paths, b_mask_paths, sample_index,
+                )
+                synthesized_records.append(save_pair_topk_payload(
+                    len(synthesized_records), gen_data_dir, syn_img_dir,
+                    payload, filter_mode="matched_source_replay",
+                ))
+                pair_topk_keep_count += 1
+            continue
+
+        if collect_pair_candidates:
             # pair_topk_filter 不在 batch 内立即保存样本。
             # 它先保留所有“概念一致”的候选，再在每个 pair 内按质量分数选 top-k。
             # 这样可以避免 no_conf_filter 完全放开导致某些 pair 样本过多，也避免绝对
             # target_prob 阈值导致弱势类样本几乎全被过滤。
-            selected_indices = pass_concept_mask.nonzero(as_tuple=False).reshape(-1).tolist()
+            selected_indices = (
+                pass_concept_mask.nonzero(as_tuple=False).reshape(-1).tolist()
+                if args.ablation_mode == "pair_topk_filter" and matched_counts is None
+                else list(range(t_img.size(0)))
+            )
             for j in selected_indices:
                 pair_id = int(pair_ids[j].item())
                 pair_topk_candidates.setdefault(pair_id, []).append(build_pair_topk_payload(
@@ -1150,10 +1361,11 @@ def run_synthesis(args=None):
                     concept_targets=concept_targets,
                     concept_mask=concept_mask,
                     target_proto=target_proto,
+                    base_proto=base_proto,
                     pair_ids=pair_ids,
                     target_classes=target_classes,
                     base_classes=base_classes,
-                    discriminative_concepts=discriminative_concepts,
+                    discriminative_concepts=metadata_discriminative_concepts,
                     target_probs=target_probs,
                     base_probs=base_probs,
                     sim_target=sim_target,
@@ -1163,6 +1375,7 @@ def run_synthesis(args=None):
                     fusion_gate=fusion_gate,
                     t_paths=t_paths,
                     b_paths=b_paths,
+                    t_mask_paths=t_mask_paths,
                     b_mask_paths=b_mask_paths,
                     sample_idx=j,
                 ))
@@ -1198,16 +1411,18 @@ def run_synthesis(args=None):
                 concept_targets=concept_targets,
                 concept_mask=concept_mask,
                 target_proto=target_proto,
+                base_proto=base_proto,
                 pair_ids=pair_ids,
                 target_classes=target_classes,
                 base_classes=base_classes,
-                discriminative_concepts=discriminative_concepts,
+                discriminative_concepts=metadata_discriminative_concepts,
                 target_probs=target_probs,
                 sim_target=sim_target,
                 sim_base=sim_base,
                 fusion_gate=fusion_gate,
                 t_paths=t_paths,
                 b_paths=b_paths,
+                t_mask_paths=t_mask_paths,
                 b_mask_paths=b_mask_paths,
                 sample_idx=j,
                 filter_mode=filter_mode,
@@ -1217,7 +1432,27 @@ def run_synthesis(args=None):
             else:
                 fallback_keep_count += 1
 
-    if args.ablation_mode == "pair_topk_filter":
+    if matched_counts is not None:
+        print("\n步骤 5: 正在按 Full legacy 每个 pair 的样本数随机匹配控制组...")
+        for pair_id, expected_count in sorted(matched_counts.items()):
+            candidates = pair_topk_candidates.get(int(pair_id), [])
+            if len(candidates) < int(expected_count):
+                raise RuntimeError(
+                    f"pair_id={pair_id} 有 {len(candidates)} 个候选，少于 matched 数量 {expected_count}。"
+                )
+            rng = np.random.default_rng(args.seed * 1009 + int(pair_id))
+            indices = rng.choice(len(candidates), size=int(expected_count), replace=False)
+            for index in sorted(indices.tolist()):
+                record_id = len(synthesized_records)
+                synthesized_records.append(save_pair_topk_payload(
+                    record_id=record_id,
+                    gen_data_dir=gen_data_dir,
+                    syn_img_dir=syn_img_dir,
+                    payload=candidates[index],
+                    filter_mode="matched_control",
+                ))
+                pair_topk_keep_count += 1
+    elif args.ablation_mode == "pair_topk_filter":
         print("\n步骤 5: 正在按 pair 内质量分数选择 top-k 合成样本...")
         for pair_id in sorted(pair_topk_candidates):
             candidates = pair_topk_candidates[pair_id]
@@ -1257,6 +1492,8 @@ def run_synthesis(args=None):
         "fusion_gate",
         "target_src",
         "base_src",
+        "target_mask_src",
+        "base_mask_src",
         "label",
         "filter_mode",
     ]
@@ -1274,7 +1511,7 @@ def run_synthesis(args=None):
     if not synthesized_records:
         print("警告：没有合成样本通过过滤。建议降低 --target-conf-threshold 或 --concept-margin 后重新运行。")
     print(f"\n成功！步骤 2 完成。合成数据已保存至: {gen_data_dir}")
-    print(f"可视化的合成图片已保存至: {syn_img_dir}")
+    print(f"诊断可视化图片已保存至: {syn_img_dir}")
 
 
 if __name__ == "__main__":

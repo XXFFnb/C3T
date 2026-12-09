@@ -1,0 +1,130 @@
+{
+  "protocol": "bp1-same-stagea0-finetune-seeds123-fixed-v1",
+  "stagea_seed": 0,
+  "finetune_seeds": [
+    1,
+    2,
+    3
+  ],
+  "historical_finetune_seed": 0,
+  "arms": [
+    "B",
+    "P1"
+  ],
+  "initial_checkpoint": {
+    "checkpoint": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+    "checkpoint_sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+    "provenance": "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json",
+    "permission_reference": "clean_baseline/evidence/input_provenance.json",
+    "permission_reference_sha256": "084693d2cad05bff22fab5216ff4b732ce4cf0c846ec7ccee79d0108e768499a",
+    "reference_predictions": "clean_baseline/runs/stageb_seed0_selected_class_replay/C0_validation_epoch00.npz",
+    "expected_C0_overall": 0.7237061769616027
+  },
+  "stagea_independence": false,
+  "output": "bp1_finetune_seeds/runs/stagea0_ft123",
+  "original_B_protocol": "dino_sscbe/protocol.json",
+  "original_P1_protocol": "pce_sscbm/protocol.json",
+  "original_source_pins": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "concept_consistent_reweight/runs/seed0_fp32_audit_repair/F0/training_audit.json": "2c1ab582b6556fb33aea4d81059c1c38ad7a4dd3da19dce3014b3a190ba0c33c",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "clean_baseline/cub.py": "72cf9ab49cf1175d4fa8486ee55ef1d6323a877b5e32812efb3490305d674f44",
+    "data/cub_loader.py": "53d5d9245f580d10f1e89651c7f9727db14b1192fc8a8480af2fcae4895385f0",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358",
+    "rced/method.py": "11e8cf4e1a4f02b7832199a4270de63b6b7261e15db1b56564a4ed742d3e378d",
+    "dino_sscbe/method.py": "79cacffde0a402b31b45a0e76dd599fbbb07ca40c2998cad76524ddf827beba6",
+    "dino_sscbe/cache_features.py": "92c8ec38788ca7759c777023a039080e992b009a19166a111c3554794b8b2544",
+    "dino_sscbe/train.py": "eca0bfbb744f072a270b0ba8292a0e01967bd4811422a99ec1121b64cc846ebd",
+    "dino_sscbe/evaluate.py": "fd39d23877b427f78b447390eb33ec326a01603c3aeb0207e8de6e1fcc8c44ea",
+    "dino_sscbe/protocol.json": "90fdc9ef63f9271032022926b95186224a112d575c2451dcbd824d958470ce44",
+    "dino_sscbe/README_RUN_BY_OWNER.md": "cd6f13ac1ecc4639ee4a00bb4a0203f6b91f15e1c8d4e825fdc03ce5bb7cfda0",
+    "dino_sscbe/runs/seed0/B/training_audit.json": "1fcd5c63c9c8a8a17446f83d1b8b1c621dee74e28ab4815d8f7be196694af6d0",
+    "pce_sscbm/method.py": "097f90fa9f53384e84a5cf6ff8be93097c70bfe7ec77fe03c66c4b2e56834cba",
+    "pce_sscbm/cache_features.py": "9ec0f86beda266179fa5e32b829ced4dc4ad5ddccec1f45f56bc6f942606e95e",
+    "pce_sscbm/train.py": "645f7fead40ea6451907ddf4ebc0b698d63a518ab05f387288f3089c2a0d8381",
+    "pce_sscbm/evaluate.py": "b7ce5ff627d1fa35ecd0ab5beaaf3004e7fe27773b4e35d9f24e7199a73f2ba5",
+    "pce_sscbm/protocol.json": "b6fe7ac0b5d348a9f3d0c295243b9a1b42c40519b6dfe1564405b4ffcc432bee",
+    "pce_sscbm/README_RUN_BY_OWNER.md": "96b27b216bd1ac7d570f92c8bfde7d7ceb2be5e1e280975ff9faa291b4204b81"
+  },
+  "epochs": 20,
+  "steps_per_epoch": 75,
+  "total_optimizer_updates_per_arm": 1500,
+  "batch_size": 64,
+  "schedule": "numpy.RandomState(original_schedule_seed_offset + finetune_seed),20 full permutations; private RNG",
+  "views": "unchanged original TrainViews(..., finetune_seed); original view_seed formula unchanged",
+  "global_rng": "original configure_numeric(finetune_seed), reset before each arm",
+  "dataloader_rng": "unchanged original training_loader generator840001+epoch; num_workers0",
+  "training_arms_paired": true,
+  "require_B_before_P1": true,
+  "evaluation_gate": "all six new fixed epoch20 checkpoints before any new VAL evaluation",
+  "evaluation_split": "VAL1198",
+  "TEST_access": false,
+  "TEST_results_frozen_no_reopening": true,
+  "parameter_counts": {
+    "B_native": 7892233,
+    "P1_native": 7892233,
+    "B_early_adapter": 395264,
+    "P1_early_adapter": 395264,
+    "P1_local_linear": 393728,
+    "B_total_trainable": 8287497,
+    "P1_total_trainable": 8681225
+  },
+  "cache": {
+    "CLS_run": "dino_sscbe/runs/seed0",
+    "CLS_sha256": "93d55e1b53acfbd6c7396a2e18c80574eede90b152c5fd7a1ed38b242c110ecd",
+    "patch_run": "pce_sscbm/runs/seed0",
+    "patch_audit_sha256": "dd301f4839856076a8bae1862624d10582547435ff397d091cb2658c7a3187d2",
+    "VAL_CLS_sha256": "5880a7c9391277eca11c882b5d94191b7c4ed4a627223e220ac361670929cdc1",
+    "TRAIN_encoder_forwards_new": 0,
+    "VAL_patch_tokens": "one final stream shared by all six models, no persistent VAL patch cache"
+  },
+  "historical_VAL_seed0": {
+    "metrics": "pce_sscbm/runs/seed0/evaluation/metrics.csv",
+    "metrics_sha256": "ede798b2346c395c27156f8710e156626cd8ab974fbc832632000cff9da5133d",
+    "paired": "pce_sscbm/runs/seed0/evaluation/paired_deltas.csv",
+    "paired_sha256": "6f43b3a53ae12ef4eb543874b3256a31922fbfe45aa860b07c4dc6dd2a5a6f54",
+    "audit": "pce_sscbm/runs/seed0/evaluation/evaluation_audit.json",
+    "audit_sha256": "337ebddb430d36fb6c91f8e018f27b314b3737bd7bb35aab84d8fa46ff76e131",
+    "B_checkpoint_sha256": "39600ff064b927fce36dfdbac6cdbd7327794b8c584d8d31c50a072fa2062eb7",
+    "P1_checkpoint_sha256": "2ac7b4de8196dfe43c06cf5ba54f390f77917971b21f08c85fb3dd9f8882bf55",
+    "seed0_was_development_seed": true,
+    "used_for_new_training_or_selection": false
+  },
+  "summary": {
+    "groups": [
+      [
+        1,
+        2,
+        3
+      ],
+      [
+        0,
+        1,
+        2,
+        3
+      ]
+    ],
+    "sample_std_ddof": 1,
+    "paired": "P1 minus B within each finetune seed",
+    "metrics": [
+      "Overall",
+      "Macro_F1",
+      "Balanced",
+      "ClassLevel_native_concept_accuracy"
+    ],
+    "select_best_seed": false,
+    "stagea_seed_always": 0,
+    "new_paired_training_runs": 3,
+    "independent_StageA_seeds": 1
+  },
+  "no_architecture_loss_augmentation_LR_step_or_TEST_search": true
+}

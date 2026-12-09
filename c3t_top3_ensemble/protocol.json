@@ -1,0 +1,19 @@
+{
+  "protocol": "c3t-top3-fixed-five-member-val-v1",
+  "groups": ["B", "D", "M"],
+  "coordinates": [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0]],
+  "aggregation": "mean_of_per_member_softmax_probabilities",
+  "temperature": 1,
+  "weights": [0.2, 0.2, 0.2, 0.2, 0.2],
+  "classes": 200,
+  "primary_images": 1198,
+  "sensitivity_exclude_image_ids": ["3310"],
+  "sensitivity_images": 1197,
+  "epoch": 20,
+  "optimizer_updates_per_member": 1500,
+  "calibration": false,
+  "member_selection": false,
+  "new_model_forwards": 0,
+  "TEST_access": false,
+  "output": "c3t_top3_ensemble/runs/fixed_5_members_val"
+}

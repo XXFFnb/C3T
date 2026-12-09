@@ -1,0 +1,49 @@
+{
+  "protocol": "c3t-kd-asymmetric-joint-projection-a01-ft0-v1",
+  "output_root": "c3t_kd_gradient_projection/runs",
+  "finetune_seed": 0,
+  "epochs": 20,
+  "steps_per_epoch": 75,
+  "total_updates": 1500,
+  "fixed_epoch": 20,
+  "shared_prefixes": ["core.concept_context_generators.", "adapter.1.", "adapter.0."],
+  "projection": "one_joint_Euclidean_space; modify_KD_only_if_dot_negative; exact_zero_skip; no_epsilon",
+  "kd_temperature": 2,
+  "kd_weight": 1.0,
+  "c3t_weight": 0.1,
+  "top_k": 3,
+  "teacher_targets_sha256": "f8b8da6f610b99e78126096999d4f3488d03c855254aab0d09d902e6b32bf55f",
+  "external_probe_sha256": "728ab0caadaa62d953a9ed3bbb026f2b19fc3df64fd85a4a82dd212e5bf538d9",
+  "technical_batch": "epoch1_first64_from_original_FT0_schedule; no_selection",
+  "projection_residual_roundoff_factor": 64,
+  "algebra_atol": 1e-12,
+  "algebra_rtol": 1e-12,
+  "native_atol": 1e-6,
+  "native_rtol": 1e-5,
+  "duplicate_exclude_ids": ["3310"],
+  "evaluate_after_both_initializations_trained": true,
+  "TEST_access": false,
+  "VAL_selection": false,
+  "additional_student_parameters": 0,
+  "automatic_resume": false,
+  "historical": {
+    "0": {
+      "run": "c3t_kd_cross_initialization/runs/stagea0_ft0",
+      "RUN_sha256": "faff4b42c63d30bcd6d596446753e7b69d84a47d9df93465c8bfb8adb47e6fbb",
+      "initial_checkpoint_sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+      "base_arm": "A",
+      "c3t_arm": "B",
+      "base_checkpoint_sha256": "657d9dc9306e06b2182cef7abb948277c83b806fd2bbb595ce5a660b4a096b8f",
+      "c3t_checkpoint_sha256": "e50ff5be171cf7bc899eb064c94f83c2a5a9f3dc813f28e8e5d5ef3623008985"
+    },
+    "1": {
+      "run": "c3t_strong_teacher_kd/runs/stagea1_ft0",
+      "RUN_sha256": "e153bb56ea3ff7f1292bb1e316f55aef84ce6a0196447bd5de3cf0eb4064d236",
+      "initial_checkpoint_sha256": "c5328b6edef10b7dadfcdab0051dc0a6e03d70e8eab10b4a99e08ce072c3f626",
+      "base_arm": "B_KD",
+      "c3t_arm": "C3T_KD",
+      "base_checkpoint_sha256": "14f23fcf5b0a30a64fd1aba24bb4f9f5570f7719aae24e5eb875f50231a3c62d",
+      "c3t_checkpoint_sha256": "b7ea77bef55115ba14a85250453f436a5e5e360fcab1d8804c49ee82d03943a3"
+    }
+  }
+}

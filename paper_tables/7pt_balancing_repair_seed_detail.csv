@@ -1,0 +1,26 @@
+dataset,method_key,method,seed,status,result_dir,overall_a_acc,macro_f1,balanced_accuracy,worst_class_acc,selected_target_acc,selected_base_acc,target_to_base_rate,overall_c_acc
+7pt,reweighting,Reweighting,0,done,final_evaluation_results/7pt_seed0_reweighting,61.26582278481013,48.70529623845605,53.12798927344631,27.77777777777778,61.26582278481013,62.22222222222222,22.78481012658227,68.76748834110593
+7pt,reweighting,Reweighting,1,done,final_evaluation_results/7pt_seed1_reweighting,59.49367088607595,41.76643233739294,44.37573947052927,16.66666666666666,59.49367088607595,67.0846394984326,22.78481012658227,67.8614257161892
+7pt,reweighting,Reweighting,2,done,final_evaluation_results/7pt_seed2_reweighting,60.75949367088608,51.284866374664986,55.73965352707515,36.58536585365853,60.75949367088608,64.26332288401254,23.79746835443038,69.86009327115256
+7pt,reweighting,Reweighting,3,done,final_evaluation_results/7pt_seed3_reweighting,63.54430379746835,51.413342307402324,54.6010639203894,33.33333333333333,63.54430379746835,68.02507836990596,22.27848101265822,69.9933377748168
+7pt,reweighting,Reweighting,4,done,final_evaluation_results/7pt_seed4_reweighting,62.0253164556962,50.34106908495719,54.09804664041806,38.88888888888889,62.0253164556962,66.4576802507837,21.51898734177215,69.74017321785476
+7pt,dcgfs_main,D-CGFS main,0,done,final_evaluation_results/7pt_seed0_dcgfs_target_score_w015,67.08860759493672,45.348797183762166,46.66619454107513,5.55555555555555,67.08860759493672,70.55555555555556,20.0,68.19453697534976
+7pt,dcgfs_main,D-CGFS main,1,done,final_evaluation_results/7pt_seed1_dcgfs_target_score_w015,62.53164556962025,39.39625080801551,38.76383151099843,5.55555555555555,62.53164556962025,72.41379310344827,25.316455696202528,68.0346435709527
+7pt,dcgfs_main,D-CGFS main,2,done,final_evaluation_results/7pt_seed2_dcgfs_target_score_w015,65.31645569620254,47.33289649189983,46.60762869353109,11.11111111111111,65.31645569620254,73.35423197492163,24.81012658227848,69.84676882078614
+7pt,dcgfs_main,D-CGFS main,3,done,final_evaluation_results/7pt_seed3_dcgfs_target_score_w015,66.32911392405063,48.465849773945294,47.01624181914662,16.66666666666666,66.32911392405063,74.60815047021944,23.79746835443038,70.51299133910727
+7pt,dcgfs_main,D-CGFS main,4,done,final_evaluation_results/7pt_seed4_dcgfs_target_score_w015,66.83544303797468,48.41388033392009,48.1797409642106,16.66666666666666,66.83544303797468,75.54858934169279,22.531645569620252,68.94070619586941
+7pt,dcgfs_class_balanced_loss,D-CGFS + class-balanced loss,0,done,final_evaluation_results/7pt_seed0_dcgfs_target_score_w015_cb,60.50632911392405,45.24154589371981,49.87458317774152,16.66666666666666,60.50632911392405,61.94444444444444,22.78481012658227,68.2744836775483
+7pt,dcgfs_class_balanced_loss,D-CGFS + class-balanced loss,1,done,final_evaluation_results/7pt_seed1_dcgfs_target_score_w015_cb,61.26582278481013,42.68908044900025,43.96209325026368,16.66666666666666,61.26582278481013,68.96551724137932,21.772151898734172,68.18121252498335
+7pt,dcgfs_class_balanced_loss,D-CGFS + class-balanced loss,2,done,final_evaluation_results/7pt_seed2_dcgfs_target_score_w015_cb,62.78481012658228,49.800965626937135,52.13713697975013,16.66666666666666,62.78481012658228,68.02507836990596,23.79746835443038,69.86009327115256
+7pt,dcgfs_class_balanced_loss,D-CGFS + class-balanced loss,3,done,final_evaluation_results/7pt_seed3_dcgfs_target_score_w015_cb,63.54430379746835,49.20623833184744,50.137234811510076,22.22222222222222,63.54430379746835,69.27899686520375,23.0379746835443,70.45969353764157
+7pt,dcgfs_class_balanced_loss,D-CGFS + class-balanced loss,4,done,final_evaluation_results/7pt_seed4_dcgfs_target_score_w015_cb,64.55696202531645,51.18185863980257,53.33944694483206,33.33333333333333,64.55696202531645,69.90595611285266,21.26582278481012,69.06062624916723
+7pt,dcgfs_target_weight_w15,D-CGFS + target-class weight 1.5,0,pending,final_evaluation_results/7pt_seed0_dcgfs_target_score_w015_tw15,,,,,,,,
+7pt,dcgfs_target_weight_w15,D-CGFS + target-class weight 1.5,1,pending,final_evaluation_results/7pt_seed1_dcgfs_target_score_w015_tw15,,,,,,,,
+7pt,dcgfs_target_weight_w15,D-CGFS + target-class weight 1.5,2,pending,final_evaluation_results/7pt_seed2_dcgfs_target_score_w015_tw15,,,,,,,,
+7pt,dcgfs_target_weight_w15,D-CGFS + target-class weight 1.5,3,pending,final_evaluation_results/7pt_seed3_dcgfs_target_score_w015_tw15,,,,,,,,
+7pt,dcgfs_target_weight_w15,D-CGFS + target-class weight 1.5,4,pending,final_evaluation_results/7pt_seed4_dcgfs_target_score_w015_tw15,,,,,,,,
+7pt,dcgfs_target_weight_w20,D-CGFS + target-class weight 2.0,0,pending,final_evaluation_results/7pt_seed0_dcgfs_target_score_w015_tw20,,,,,,,,
+7pt,dcgfs_target_weight_w20,D-CGFS + target-class weight 2.0,1,pending,final_evaluation_results/7pt_seed1_dcgfs_target_score_w015_tw20,,,,,,,,
+7pt,dcgfs_target_weight_w20,D-CGFS + target-class weight 2.0,2,pending,final_evaluation_results/7pt_seed2_dcgfs_target_score_w015_tw20,,,,,,,,
+7pt,dcgfs_target_weight_w20,D-CGFS + target-class weight 2.0,3,pending,final_evaluation_results/7pt_seed3_dcgfs_target_score_w015_tw20,,,,,,,,
+7pt,dcgfs_target_weight_w20,D-CGFS + target-class weight 2.0,4,pending,final_evaluation_results/7pt_seed4_dcgfs_target_score_w015_tw20,,,,,,,,

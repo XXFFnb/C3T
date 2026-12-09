@@ -1,0 +1,55 @@
+The CUB split contains 4,796 training images, 1,198 validation images and
+5,794 historical test images. Their official IDs and paths are disjoint.
+An image-only audit nevertheless found two training photographs represented
+in validation. TRAIN 3340 and VAL 3310 are byte-identical. TRAIN 10428 and
+VAL 10474 show the same capture at different scales, with different file
+and decoded-pixel hashes. These two findings define the exclusions in
+Sec.~\ref{sec:c3t-add-sensitivity}.
+
+\paragraph{Image identity.}
+The audit screened all 69,472,578 unordered pairs of the 11,788 images,
+including within-split pairs. A pair entered review if it matched by file
+SHA-256 or canonical decoded-RGB SHA-256, or met either perceptual threshold.
+The pHash threshold was Hamming distance at most 6 on 63 active bits. The
+dHash threshold was at most 4 on 64 bits. Both perceptual tests used the
+minimum distance across original and horizontally mirrored views. The
+thresholds preceded the scan. Class labels and model performance played
+no role in the screen.
+
+Table~\ref{tab:c3t-add-duplicates} gives the image-only review of all 119
+candidates. Of six visually identical pairs, only one also matched by file
+and pixel hash. Review identified visually identical images across both
+TRAIN--TEST and VAL--TEST, and a same-capture near-duplicate across TRAIN--TEST.
+TRAIN 9749 and TEST 9758 remained uncertain. The sensitivity analyses below
+address only the two confirmed TRAIN--VAL pairs. Larger crops, edits and
+external pretraining overlap remain possible.
+
+\input{c3t_additions/tables/duplicates}
+
+\paragraph{Permission to use concept labels.}
+All training images have task labels. The authorized CUB concept supervision
+consists of the first three training records per class (600 images, 12.51\%
+of TRAIN). The clean StageA and fine-tuning records restrict direct concept
+targets, class references, pseudo-label donors and class-weight statistics
+to this set. The 16 fine-tuning receipts record zero reads of TRAIN-U
+concept targets, validation data or TEST during fine-tuning. StageA had
+historically monitored validation. FT0 was used during development.
+
+The 112 binary columns are inherited class-level proxies. The available
+documentation traces the distribution of \texttt{class\_attr\_data\_10} to
+the vanilla-CBM CodaLab bundle. The generating version, aggregation inputs
+and binarization thresholds could not be authenticated. The official
+200-by-312 table of continuous class attributes and the image-level
+preprocessing script do not establish that lineage. Whether VAL or TEST
+contributed upstream remains unknown. An archived auxiliary script contains
+a TEST-attribute access path whose execution history is unknown.
+
+\paragraph{Historical TEST exposure.}
+The project records include 136 legacy Step4 result directories with
+comparative task, proxy-concept and confusion metrics. These directories
+do not identify distinct access events. Two later fixed-checkpoint reviews
+evaluated F0/B/P1 and B/D. File modification times supply only a partial
+timeline. The access markers lack trusted event times, and the records
+cannot resolve indirect influence on later research decisions. The CUB
+TEST set was previously exposed. The present analyses use existing audit
+records for this history and add no TEST performance measurements.

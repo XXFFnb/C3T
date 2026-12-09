@@ -1,0 +1,22 @@
+{
+  "schema_keys": [
+    "attribute_certainty",
+    "attribute_label",
+    "class_label",
+    "id",
+    "img_path"
+  ],
+  "all_concepts_binary": true,
+  "train_val_class_vector_match_count": 200,
+  "class_count": 200,
+  "concept_weight_changed_count": 112,
+  "maximum_absolute_concept_weight_change": 0.9682539682539684,
+  "labeled_weight_range": [
+    0.04166666666666674,
+    19.0
+  ],
+  "validation_class_size_range": [
+    1,
+    14
+  ]
+}

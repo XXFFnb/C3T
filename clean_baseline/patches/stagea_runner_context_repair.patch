@@ -1,0 +1,1252 @@
+--- a/clean_baseline/stagea_seed0.py
++++ b/clean_baseline/stagea_seed0.py
+@@ -6,6 +6,7 @@
+ 
+ import builtins
+ from collections import Counter
++from functools import partial
+ import copy
+ import csv
+ import hashlib
+@@ -37,24 +38,19 @@
+ from clean_baseline.stagea_metrics import TaskCounts, ConceptCounts
+ from clean_baseline.unit_checks import CleanBaselineChecks, OBSERVATIONS
+ from clean_baseline.pretrained_verification import verify_pretrained_state
++from clean_baseline.run_context import IntegrationContext, array_digest
+ from data import cub_loader as legacy
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-OUT = ROOT / "clean_baseline/runs/stagea_seed0_final"
+-PROV = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_FINAL_PROVENANCE.json"
+-CURVES = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_FINAL_CURVES.csv"
+-REPORT = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_FINAL_RESULTS.md"
++OUT = ROOT / "clean_baseline/runs/stagea_seed0_execution"
++PROV = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json"
++CURVES = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_CURVES.csv"
++REPORT = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_RESULTS.md"
+ WEIGHTS = {
+     "resnet34": Path.home()/".cache/torch/hub/checkpoints/resnet34-b627a593.pth",
+     "resnet50": Path.home()/".cache/torch/hub/checkpoints/resnet50-0676ba61.pth",
+ }
+-TRACE = dict(test_access_attempts=[], historical_load_attempts=[], torch_loads=[], dataset_opens=Counter())
+-KNN = {}
+-STATE = dict(protocol="clean-sscbm-stagea-seed0-v1", seed=0, status="PREPARING",
+-             completed_epochs=0, optimizer_steps=0, training_image_exposures=0,
+-             historical_checkpoint_loaded=False, test_accessed=False,
+-             authorization="Current user explicitly authorizes seed0 Stage A after the integration gate",
+-             checkpoint_selection="fixed epoch 100 only; no validation selection")
++
+ 
+ 
+ def json_metadata(data):
+@@ -80,62 +76,68 @@
+     return digest.hexdigest()
+ 
+ 
+-def publish():
+-    STATE["access_audit"] = {k: dict(v) if isinstance(v, Counter) else v for k, v in TRACE.items()}
+-    save_json(PROV, STATE)
+-
+-
+-def checked_open(file, *args, **kwargs):
++def publish(context):
++    context.state["context_sources"] = context.sources
++    context.state["access_audit"] = {k: dict(v) if isinstance(v, Counter) else v for k, v in context.trace.items()}
++    save_json(PROV, context.state)
++
++
++def checked_open(context, file, *args, **kwargs):
+     if isinstance(file, (str, bytes, os.PathLike)):
+         path = Path(os.fsdecode(file)).resolve()
+         if path.name.lower() == "test.pkl":
+-            TRACE["test_access_attempts"].append(str(path))
++            context.trace["test_access_attempts"].append(str(path))
+             raise RuntimeError("STOP: attempted test.pkl access")
+         if path.suffix == ".pkl" and "/data/" in str(path):
+             assert path.name in ("train.pkl", "val.pkl"), "Unexpected dataset pickle"
+-            TRACE["dataset_opens"][str(path.relative_to(ROOT))] += 1
++            context.trace["dataset_opens"][str(path.relative_to(ROOT))] += 1
+     return ORIGINAL_OPEN(file, *args, **kwargs)
+ 
+ 
+-def checked_io_open(file, *args, **kwargs):
++def checked_io_open(context, file, *args, **kwargs):
+     if isinstance(file, (str, bytes, os.PathLike)) and Path(os.fsdecode(file)).name.lower() == "test.pkl":
+-        TRACE["test_access_attempts"].append(str(file))
++        context.trace["test_access_attempts"].append(str(file))
+         raise RuntimeError("STOP: attempted test.pkl access")
+     return ORIGINAL_IO_OPEN(file, *args, **kwargs)
+ 
+ 
+-def checked_os_open(file, *args, **kwargs):
++def checked_os_open(context, file, *args, **kwargs):
+     if isinstance(file, (str, bytes, os.PathLike)) and Path(os.fsdecode(file)).name.lower() == "test.pkl":
+-        TRACE["test_access_attempts"].append(str(file))
++        context.trace["test_access_attempts"].append(str(file))
+         raise RuntimeError("STOP: attempted test.pkl access")
+     return ORIGINAL_OS_OPEN(file, *args, **kwargs)
+ 
+ 
+-def checked_torch_load(file, *args, **kwargs):
++def checked_torch_load(context, file, *args, **kwargs):
+     path = Path(file).resolve() if isinstance(file, (str, os.PathLike)) else None
+     if path not in WEIGHTS.values():
+-        TRACE["historical_load_attempts"].append(str(file))
++        context.trace["historical_load_attempts"].append(str(file))
+         raise RuntimeError("STOP: only the two declared ImageNet files may initialize models")
+-    TRACE["torch_loads"].append(str(path))
++    context.trace["torch_loads"].append(str(path))
+     return ORIGINAL_TORCH_LOAD(file, *args, **kwargs)
+ 
+ 
+-def assert_safe():
+-    assert not TRACE["test_access_attempts"] and not TRACE["historical_load_attempts"]
++def assert_safe(context):
++    assert not context.trace["test_access_attempts"] and not context.trace["historical_load_attempts"]
+     assert not any(n.startswith(("step3_balance_training", "train.training", "train.evaluate",
+                                   "phase_rc", "models.dcgfs")) for n in sys.modules)
+ 
+ 
+ class AuditedNeighbors(NearestNeighbors):
+     def fit(self, x, y=None):
+-        KNN["reference_features"] = np.array(x, copy=True)
++        self.context.record_fit(x)
+         return super().fit(x, y)
+ 
+     def kneighbors(self, x=None, n_neighbors=None, return_distance=True):
+         result = super().kneighbors(x, n_neighbors, return_distance)
+-        KNN["features"] = np.array(x, copy=True)
+-        KNN["distances"], KNN["local_indices"] = [np.array(a, copy=True) for a in result]
++        self.context.record_query(x, *result)
+         return result
++
++
++def audited_neighbors(context, **kwargs):
++    neighbors = AuditedNeighbors(**kwargs)
++    neighbors.context = context
++    return neighbors
+ 
+ 
+ class IndexedDataset(Dataset):
+@@ -167,14 +169,14 @@
+         return super()._run_step(batch, batch_idx, train=train, **kwargs)
+ 
+ 
+-def fresh_model(config, imbalance, device):
++def fresh_model(context, config, imbalance, device):
+     pl.seed_everything(0, workers=True)
+     model = construct_clean_model(112, 200, config, imbalance=imbalance)
+     assert type(model) is CleanSSCBM
+-    pretrained = checked_torch_load(WEIGHTS["resnet34"], map_location="cpu", weights_only=True)
++    pretrained = checked_torch_load(context, WEIGHTS["resnet34"], map_location="cpu", weights_only=True)
+     verification = verify_pretrained_state(model.pre_concept_model,pretrained)
+     verification.update(model="resnet34",file_sha256=sha256(WEIGHTS["resnet34"]))
+-    STATE.setdefault("pretrained_verifications",[]).append(verification)
++    context.state.setdefault("pretrained_verifications",[]).append(verification)
+     model.__class__ = ObservedSSCBM
+     assert all(p.requires_grad for p in model.parameters())
+     assert model.emb_size == 32 and model.training_intervention_prob == .25
+@@ -183,19 +185,18 @@
+ 
+ 
+ ORIGINAL_RESNET50 = legacy.resnet50
+-KNN_ENCODER = {}
+-
+-
+-def verified_resnet50(*args, **kwargs):
++
++
++def verified_resnet50(*args, context, **kwargs):
+     model = ORIGINAL_RESNET50(*args,**kwargs)
+-    raw = checked_torch_load(WEIGHTS["resnet50"],map_location="cpu",weights_only=True)
++    raw = checked_torch_load(context, WEIGHTS["resnet50"],map_location="cpu",weights_only=True)
+     verification = verify_pretrained_state(model,raw)
+     verification.update(model="resnet50",file_sha256=sha256(WEIGHTS["resnet50"]))
+-    STATE.setdefault("pretrained_verifications",[]).append(verification)
+-    KNN_ENCODER.update(model=model,initial_state_hash=state_digest(model.state_dict()),calls=[])
++    context.state.setdefault("pretrained_verifications",[]).append(verification)
++    context.encoder.update(model=model,initial_state_hash=state_digest(model.state_dict()),calls=[])
+     def record(module,args,output):
+         assert not module.training and not torch.is_grad_enabled()
+-        KNN_ENCODER["calls"].append(dict(input=list(args[0].shape),output=list(output.shape),eval=True,no_grad=True))
++        context.encoder["calls"].append(dict(input=list(args[0].shape),output=list(output.shape),eval=True,no_grad=True))
+     model.register_forward_hook(record)
+     return model
+ 
+@@ -221,9 +222,9 @@
+     return tuple(t.to(device) for t in batch[:6])
+ 
+ 
+-def integration(train, val, config, imbalance, device):
++def integration(context, train, val, config, imbalance, device):
+     report = dict(status="RUNNING", optimizer_steps=0)
+-    STATE["integration"] = report
++    context.state["integration"] = report
+     assert type(train.dataset) is CleanCUBDataset and type(val.dataset) is CleanCUBDataset
+     ds = train.dataset
+     assert len(ds) == 4796 and len(val.dataset) == 1198 and len(train) == 74
+@@ -231,14 +232,17 @@
+     global_indices = np.stack([n["indices"] for n in ds.neighbor])
+     weights = np.stack([n["weights"] for n in ds.neighbor])
+     assert len(reference) == 600 and global_indices.shape == (4796, 3)
+-    assert np.array_equal(global_indices, reference[KNN["local_indices"]])
++    from clean_baseline.integration_recovery import check_knn
++    knn_result = check_knn(context,reference,global_indices,np.array([ds.l_choice[i] for i in range(len(ds))],dtype=bool),k=3)
+     assert np.isin(global_indices, reference).all() and np.allclose(weights.sum(1), 1)
+-    assert np.array_equal(KNN["reference_features"], KNN["features"][reference])
+-    np.savez_compressed(OUT/"knn_provenance.npz", **KNN, global_indices=global_indices,
+-                        reference_global_indices=reference, normalized_weights=weights)
+-    report["knn"] = dict(reference_count=600, query_count=4796, k=3,
+-                          exact_local_global_mapping=True, references_only_L=True,
+-                          features_shape=list(KNN["features"].shape), file_sha256=sha256(OUT/"knn_provenance.npz"))
++    context.sources.update(train_image_order_sha256=hashlib.sha256(json.dumps(
++        [row["img_path"] for row in ds.data],ensure_ascii=False).encode()).hexdigest(),
++        reference_membership_sha256=array_digest(reference),
++        knn_preprocessing="legacy nearest_neighbors_resnet: Resize(256), CenterCrop(224), ToTensor, ImageNet Normalize; eval/no_grad")
++    np.savez_compressed(context.output/"knn_provenance.npz", **context.knn, normalized_weights=weights)
++    save_json(context.output/"knn_sources.json",context.sources)
++    report["knn"] = dict(**knn_result,features_shape=list(context.knn["features"].shape),
++        file_sha256=sha256(context.output/"knn_provenance.npz"),sources_file_sha256=sha256(context.output/"knn_sources.json"))
+     assert all(not np.any(row["attribute_label"]) for i,row in enumerate(ds.data) if not ds.l_choice[i])
+     baseline_weights = np.array(imbalance)
+     originals = [ds.data[i]["attribute_label"] for i in range(len(ds))]
+@@ -252,7 +256,7 @@
+         assert torch.isnan(item[2]).all() and torch.isfinite(item[4]).all()
+     finally:
+         for row, values in zip(ds.data, originals): row["attribute_label"] = values
+-    model = fresh_model(config, imbalance, device)
++    model = fresh_model(context, config, imbalance, device)
+     model.train(); initial_bn = bn_state(model)
+     batch = device_batch(next(iter(train)), device)
+     x,y,c,l,nc,nw = batch
+@@ -287,7 +291,7 @@
+     assert not torch.count_nonzero(concept_input_grad[~l]) and torch.isfinite(concept_input_grad).all()
+     report["U_permission"] = dict(loss_invariant=True, predictions_invariant=True, intervention_invariant=True,
+                                   input_GT_U_gradient_zero=True, BCE_weights_invariant=True, dataset_poison_checked=True)
+-    del poison_loss, concept_input_grad
++    del poison_loss, concept_input_grad, baseline_outputs, poisoned
+     # Independently verify each existing loss route reaches the intended parameter.
+     route_norms = {}
+     handles = []
+@@ -334,15 +338,15 @@
+     report["configuration"] = dict(optimizer=optimizer.defaults, scheduler=configured["lr_scheduler"].state_dict(),
+                                    train_transform=repr(ds.transform), val_transform=repr(val.dataset.transform),
+                                    pretrained_backbone_verified=True, precision="float32", all_parameters_trainable=True)
+-    report["status"] = "PASS"; assert_safe()
+-    save_json(OUT/"integration_checks.json", report)
++    report["status"] = "PASS"; assert_safe(context)
++    save_json(context.output/"integration_checks.json", report)
+     del model, optimizer, configured
+     torch.cuda.empty_cache()
+     return report
+ 
+ 
+-def overlap_diagnosis(dataset):
+-    features = KNN["features"]
++def overlap_diagnosis(context, dataset):
++    features = context.knn["features"]
+     distances = cosine_distances(features)
+     indices = np.arange(len(features))
+     ids = np.array([row["id"] for row in dataset.data])
+@@ -365,8 +369,8 @@
+                   interpretation="Visual confusion difficulty, not class-frequency imbalance; natural CUB is not declared a strict long tail",
+                   pairs=pairs, per_class=[dict(class_id=c, train_images=int((labels==c).sum()), overlap=risks[c]) for c in range(200)],
+                   validation_used=False, concept_GT_used=False)
+-    save_json(OUT/"train_only_overlap_candidates.json", result)
+-    np.savez_compressed(OUT/"overlap_neighbors.npz", neighbors=neighbors, train_image_ids=ids)
++    save_json(context.output/"train_only_overlap_candidates.json", result)
++    np.savez_compressed(context.output/"overlap_neighbors.npz", neighbors=neighbors, train_image_ids=ids)
+     return result
+ 
+ 
+@@ -380,7 +384,7 @@
+         writer.writerows(rows)
+ 
+ 
+-def evaluate(model, loader, device, epoch, domain):
++def evaluate(context, model, loader, device, epoch, domain):
+     model.eval(); before = bn_state(model)
+     task = TaskCounts(); native = ConceptCounts(); spatial = ConceptCounts()
+     losses = Counter(); support = 0
+@@ -397,8 +401,8 @@
+                 losses["spatial_pseudo_loss"] += float(model.loss_concept_unlabeled(q,normalized_pseudo_concepts(nc,nw)))*n
+     assert bn_state(model)["hash"] == before["hash"]
+     task_result,classes = task.result(); native_result,nrows = native.result(); spatial_result,srows = spatial.result()
+-    append_csv(OUT/"class_accuracy.csv", [dict(epoch=epoch, domain=domain, **r) for r in classes])
+-    append_csv(OUT/"concept_metrics.csv", [dict(epoch=epoch, domain=domain, route=route, **r)
++    append_csv(context.output/"class_accuracy.csv", [dict(epoch=epoch, domain=domain, **r) for r in classes])
++    append_csv(context.output/"concept_metrics.csv", [dict(epoch=epoch, domain=domain, route=route, **r)
+                for route,rows in (("native",nrows),("spatial",srows)) for r in rows])
+     return dict(task=task_result, native=native_result, spatial=spatial_result,
+                 losses={k:v/support for k,v in losses.items()}, images=support,
+@@ -406,53 +410,76 @@
+                 BN_eval_hash=before["hash"])
+ 
+ 
+-def make_report():
+-    status = STATE["status"]
+-    content = ["# Clean SSCBM Stage A — Seed 0 Final Results", "", f"状态：**{status}**。", "",
++def make_report(context):
++    status = context.state["status"]
++    content = ["# Clean SSCBM Stage A — Seed 0 Execution Results", "", f"状态：**{status}**。", "",
+                "仅 seed0 Stage A；无 Stage B、无新增 D-CGFS 模块、无 test。固定 final epoch，不根据 validation 选择模型。", "",
+-               f"已完成 epochs：{STATE['completed_epochs']}/100；optimizer steps：{STATE['optimizer_steps']}/7400；训练曝光：{STATE['training_image_exposures']}/473600。", ""]
+-    if "error" in STATE: content += [f"停止原因：`{STATE['error']}`", ""]
+-    content += ["独立输出目录：`clean_baseline/runs/stagea_seed0_final/`。真实集成证据：`integration_checks.json` 与 `checks/real_integration/recovery_execution.json`；逐batch路径、shape、权限和梯度：`batch_receipts.csv`；全部200类结果：`class_accuracy.csv`；逐概念计数：`concept_metrics.csv`。", "",
++               f"已完成 epochs：{context.state['completed_epochs']}/100；optimizer steps：{context.state['optimizer_steps']}/7400；训练曝光：{context.state['training_image_exposures']}/473600。", ""]
++    if "error" in context.state: content += [f"停止原因：`{context.state['error']}`", ""]
++    cpu = context.state.get("unit_checks",{})
++    content += [f"CPU 检查：{cpu.get('count',0)} 项，PASS={cpu.get('passed',False)}；"
++                f"真实 gate PASS={context.state.get('integration_gate_passed',False)}。", "",
++                "runner 修复：新增 IntegrationContext，显式传递 KNN、来源 hash、encoder、STATE、访问 TRACE 和 gate EVENTS。"
++                "recovery 接收当前 runner 对象，不重新按包名导入 runner。保持原 python -m 启动路径；无算法或训练配置变更。", "",
++                "本轮源码 diff：`clean_baseline/patches/stagea_runner_context_repair.patch`；"
++                "修复前源码与全部旧产物 hash：新目录的 `source_before/` 和 `before_attempt.json`。", ""]
++    for check in context.state.get("pretrained_verifications",[]):
++        content += [f"{check['model']} 严格校验：{check['status']}；原始 tensor "
++                    f"{check['exact_original_tensors_verified']} 个全部精确匹配；允许的零 BN counters "
++                    f"{check['additional_BN_counter_count']} 个；checkpoint SHA256 `{check['file_sha256']}`。", ""]
++    if not any(v['model']=='resnet34' for v in context.state.get('pretrained_verifications',[])):
++        content += ["实际 ResNet34 校验：尚未执行；不以 CPU 合成回归代替真实权重验证。", ""]
++    content += ["独立输出目录：`clean_baseline/runs/stagea_seed0_execution/`。真实集成证据：`integration_checks.json` 与 `checks/real_integration/recovery_execution.json`；逐batch路径、shape、权限和梯度：`batch_receipts.csv`；全部200类结果：`class_accuracy.csv`；逐概念计数：`concept_metrics.csv`。", "",
+                 "训练 online task 指标使用训练时 L-only intervention 与随机增强。train-labeled generalization gap 另用 epoch 结束后的同权重、eval BN、与 val 一样的 transform、无 GT intervention 的 600 张 L 推理计算；不将 online 指标混为该 gap。", "",
+                 "validation 没有 U 训练分区，unlabeled pseudo loss 是 N/A，不使用 validation GT 构造 pseudo target；spatial 对 GT 的指标与 native 分开。", "",
+                 "scheduler 由原 configure_optimizers 创建。原 Lightning training_step 默认只按 step 记录 loss；epoch 调度使用最后一个 training batch 的 loss，不使用 val 或伪造 epoch mean 的 monitor。CSV 同时记录 epoch loss均值与实际 scheduler monitor。", "",
+                 "BN按原网络训练模式更新；两个 backbone 路径每训练batch更新两次；eval不更新BN。所有参数可训练，float32，无新增冻结策略、AMP、梯度裁剪或 augmentation。", "",
+                 "候选 target/base 来自冻结 train-only NN5 feature overlap，表示视觉混淆难度；全部200类 train样本数单独列出，当前自然CUB不称为严格长尾。", ""]
+-    if "last_epoch" in STATE:
+-        e = STATE["last_epoch"]
++    if "last_epoch" in context.state:
++        e = context.state["last_epoch"]
+         content += ["最后已完成轮的监测结果：", "", "| 域 | Overall | Macro-F1 | Balanced | Worst class |", "| --- | ---: | ---: | ---: | ---: |"]
+         for domain in ("train_online", "validation"):
+             r = e[domain]["task"]
+             content.append(f"| {domain} | {100*r['overall_acc']:.3f}% | {100*r['macro_f1']:.3f}% | {100*r['balanced_acc']:.3f}% | {100*r['worst_class_acc']:.3f}% |")
+         content += ["", f"native matched train-L − validation accuracy gap：{100*e['native_generalization_gap']:.3f} percentage points。", ""]
+-    if "final_checkpoint" in STATE: content += [f"独立 final checkpoint：`{STATE['final_checkpoint']['path']}`，SHA256 `{STATE['final_checkpoint']['sha256']}`。", ""]
+-    content += ["完整hash、严格预训练tensor校验、初始化、预算、数据权限和文件访问记录见 `SSCBM_CLEAN_STAGEA_SEED0_FINAL_PROVENANCE.json`；epoch curves见 `SSCBM_CLEAN_STAGEA_SEED0_FINAL_CURVES.csv`。未执行轮次不填数值；若没有final checkpoint，则训练尚未完成。", "",
++        content += ["| 域 | native recall | native FNR | native FPR | spatial recall | spatial FNR | spatial FPR |",
++                    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
++        for domain in ("train_labeled_matched_eval","validation"):
++            data=e[domain]
++            values=[data[route][metric] for route in ('native','spatial') for metric in ('recall','fnr','fpr')]
++            content.append('| '+domain+' | '+' | '.join('N/A' if v is None else f'{v:.6f}' for v in values)+' |')
++        content += ["", f"最后完成轮梯度 norm mean/max：{e['gradient_norm_mean']:.6f}/{e['gradient_norm_max']:.6f}；"
++                    f"L/U exposures：{e['L_exposures']}/{e['U_exposures']}。", ""]
++    if "final_checkpoint" in context.state: content += [f"独立 final checkpoint：`{context.state['final_checkpoint']['path']}`，SHA256 `{context.state['final_checkpoint']['sha256']}`。", ""]
++    content += ["完整hash、严格预训练tensor校验、初始化、预算、数据权限和文件访问记录见 `SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json`；epoch curves见 `SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_CURVES.csv`。未执行轮次不填数值；若没有final checkpoint，则训练尚未完成。", "",
+                 "该结果不与历史非clean分数直接作方法优势比较。完成seed0后停止，等待下一步确认。", ""]
++    content += [f"test 访问尝试：{len(context.trace['test_access_attempts'])+len(context.events['test_access_attempts'])}；"
++                f"历史 checkpoint 加载/访问尝试：{len(context.trace['historical_load_attempts'])+len(context.events['historical_checkpoint_access_attempts'])}。", ""]
+     REPORT.write_text("\n".join(content))
+ 
+ 
+-def train_stage_a(train, val, config, imbalance, device):
+-    model = fresh_model(config, imbalance, device)
+-    STATE["initial_state_hash"] = state_digest(model.state_dict())
++def train_stage_a(context, train, val, config, imbalance, device):
++    model = fresh_model(context, config, imbalance, device)
++    context.state["initial_state_hash"] = state_digest(model.state_dict())
+     configured = model.configure_optimizers(); optimizer = configured["optimizer"]; scheduler = configured["lr_scheduler"]
+-    STATE["optimizer"] = optimizer.defaults; STATE["scheduler_initial"] = scheduler.state_dict()
+-    STATE["scheduler_monitor"] = "last training batch loss; original training_step on_step=True/on_epoch=False"
+-    STATE["initial_BN"] = bn_state(model)
++    context.state["optimizer"] = optimizer.defaults; context.state["scheduler_initial"] = scheduler.state_dict()
++    context.state["scheduler_monitor"] = "last training batch loss; original training_step on_step=True/on_epoch=False"
++    context.state["initial_BN"] = bn_state(model)
+     ds = train.dataset
+     indexed = DataLoader(IndexedDataset(ds), batch_size=64, shuffle=True, drop_last=True, num_workers=4)
+     eval_ds = copy.copy(ds); eval_ds.transform = val.dataset.transform
+     labeled_eval = DataLoader(Subset(eval_ds, ds.labeled_global_indices), batch_size=64, shuffle=False, num_workers=4)
+     counts = np.zeros(len(ds), dtype=np.int64)
+-    STATE["status"] = "TRAINING"; publish(); make_report()
++    context.state["status"] = "TRAINING"; publish(context); make_report(context)
+     for epoch in range(1,101):
+-        STATE["current_epoch"] = epoch
++        context.state["current_epoch"] = epoch
+         started = time.monotonic(); model.train(); before_bn = bn_state(model)
+         task = TaskCounts(); native = ConceptCounts(); spatial_l = ConceptCounts(); spatial_u_pseudo = ConceptCounts()
+         losses = Counter(); l_exposures = 0; u_exposures = 0; norms = []; rows = []
+         lr = optimizer.param_groups[0]["lr"]
+         for step, raw in enumerate(indexed):
+-            STATE["current_step_in_epoch"] = step+1
+-            assert_safe()
++            context.state["current_step_in_epoch"] = step+1
++            assert_safe(context)
+             x,y,c,l,nc,nw = batch = device_batch(raw,device)
+             assert not torch.count_nonzero(c[~l])
+             optimizer.zero_grad(set_to_none=True)
+@@ -464,7 +491,7 @@
+                 losses[key] += float(result[key])
+             losses["loss"] += float(loss.detach())
+             loss.backward(); norm,group_norms = finite_gradients(model)
+-            optimizer.step(); STATE["optimizer_steps"] += 1; STATE["training_image_exposures"] += 64
++            optimizer.step(); context.state["optimizer_steps"] += 1; context.state["training_image_exposures"] += 64
+             assert all(torch.isfinite(p).all() for p in model.parameters()), "STOP: nonfinite parameters after optimizer step"
+             indices = raw[6].numpy(); counts[indices] += 1
+             p,q,logits = model.observed; task.update(logits,y)
+@@ -472,7 +499,7 @@
+             spatial_u_pseudo.update(q[~l],normalized_pseudo_concepts(nc,nw)[~l])
+             n_l,n_u = int(l.sum()),int((~l).sum()); l_exposures += n_l; u_exposures += n_u; norms.append(norm)
+             last_loss = float(loss.detach())
+-            rows.append(dict(epoch=epoch,step=step+1,global_step=STATE["optimizer_steps"],L=n_l,U=n_u,
++            rows.append(dict(epoch=epoch,step=step+1,global_step=context.state["optimizer_steps"],L=n_l,U=n_u,
+                               concept_GT_supervision_images=n_l,pseudo_supervision_images=n_u,
+                               x_shape=str(list(x.shape)),native_shape=str(list(p.shape)),spatial_shape=str(list(q.shape)),
+                               neighbor_shape=str(list(nc.shape)),clean_call_path=model.last_call_path,
+@@ -480,16 +507,16 @@
+                               task_loss=float(result["task_loss"]),labeled_loss=float(result["c_loss_labeled"]),
+                               pseudo_loss=float(result["c_loss_unlabeled"]),gradient_norm=norm,
+                               gradient_group_norms=json.dumps(group_norms,sort_keys=True),image_global_indices=json.dumps(indices.tolist())))
+-            append_csv(OUT/"batch_receipts.csv",[rows[-1]])
++            append_csv(context.output/"batch_receipts.csv",[rows[-1]])
+             if (step+1)%10 == 0: print(f"epoch={epoch} step={step+1}/74 loss={last_loss:.6f} L={n_l} U={n_u}",flush=True)
+-        assert len(rows) == 74 and STATE["optimizer_steps"] == epoch*74 and l_exposures+u_exposures == 4736
++        assert len(rows) == 74 and context.state["optimizer_steps"] == epoch*74 and l_exposures+u_exposures == 4736
+         after_bn = bn_state(model)
+         assert all(after_bn["counters"][k]-before_bn["counters"][k] == 148 for k in before_bn["counters"])
+         scheduler.step(last_loss)  # Train-only; matches original Lightning step logging.
+         train_task,classes = task.result(); native_online,_ = native.result(); spatial_online,_ = spatial_l.result(); upseudo,_ = spatial_u_pseudo.result()
+-        append_csv(OUT/"class_accuracy.csv", [dict(epoch=epoch,domain="train_online",**r) for r in classes])
+-        validation = evaluate(model,val,device,epoch,"validation")
+-        train_l = evaluate(model,labeled_eval,device,epoch,"train_labeled_matched_eval")
++        append_csv(context.output/"class_accuracy.csv", [dict(epoch=epoch,domain="train_online",**r) for r in classes])
++        validation = evaluate(context, model,val,device,epoch,"validation")
++        train_l = evaluate(context, model,labeled_eval,device,epoch,"train_labeled_matched_eval")
+         gap = train_l["native"]["accuracy"]-validation["native"]["accuracy"]
+         summary = dict(epoch=epoch,train_online=dict(task=train_task,native_L=native_online,spatial_L=spatial_online,
+                                                     spatial_U_pseudo=upseudo,losses={k:v/74 for k,v in losses.items()}),
+@@ -498,8 +525,8 @@
+                        L_exposures=l_exposures,U_exposures=u_exposures,gradient_norm_mean=float(np.mean(norms)),
+                        gradient_norm_max=float(np.max(norms)),BN_before=before_bn,BN_after=after_bn,
+                        lr=lr,next_lr=optimizer.param_groups[0]["lr"],scheduler_monitor=last_loss,elapsed_seconds=time.monotonic()-started)
+-        save_json(OUT/f"epoch_{epoch:03d}.json", summary)
+-        flat = dict(epoch=epoch,optimizer_steps=STATE["optimizer_steps"],train_exposures=STATE["training_image_exposures"],
++        save_json(context.output/f"epoch_{epoch:03d}.json", summary)
++        flat = dict(epoch=epoch,optimizer_steps=context.state["optimizer_steps"],train_exposures=context.state["training_image_exposures"],
+                     L_exposures=l_exposures,U_exposures=u_exposures,lr=lr,next_lr=summary["next_lr"],
+                     gradient_norm_mean=summary["gradient_norm_mean"],gradient_norm_max=summary["gradient_norm_max"],
+                     scheduler_monitor_last_train_loss=last_loss,BN_hash=after_bn["hash"],native_generalization_gap=gap,
+@@ -514,16 +541,16 @@
+             flat.update({f"{label}_{k}":v for k,v in data.items()})
+         flat["validation_unlabeled_pseudo_loss"] = None
+         append_csv(CURVES,[flat])
+-        STATE["completed_epochs"] = epoch; STATE["last_epoch"] = summary
+-        np.save(OUT/"physical_image_exposure_counts.npy",counts)
+-        publish(); make_report()
+-        print(f"EPOCH_COMPLETE {epoch}/100 steps={STATE['optimizer_steps']} val_acc={validation['task']['overall_acc']:.6f} gap={gap:.6f} seconds={summary['elapsed_seconds']:.1f}",flush=True)
+-    assert STATE["optimizer_steps"] == 7400 and STATE["training_image_exposures"] == 473600
+-    checkpoint = OUT/"clean_sscbm_seed0_final_epoch100.pt"
++        context.state["completed_epochs"] = epoch; context.state["last_epoch"] = summary
++        np.save(context.output/"physical_image_exposure_counts.npy",counts)
++        publish(context); make_report(context)
++        print(f"EPOCH_COMPLETE {epoch}/100 steps={context.state['optimizer_steps']} val_acc={validation['task']['overall_acc']:.6f} gap={gap:.6f} seconds={summary['elapsed_seconds']:.1f}",flush=True)
++    assert context.state["optimizer_steps"] == 7400 and context.state["training_image_exposures"] == 473600
++    checkpoint = context.output/"clean_sscbm_seed0_final_epoch100.pt"
+     torch.save(dict(state_dict=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict(),
+-                    epoch=100,global_step=7400,protocol=STATE["protocol"],initial_state_hash=STATE["initial_state_hash"]),checkpoint)
+-    STATE["final_checkpoint"] = dict(path=str(checkpoint.relative_to(ROOT)),sha256=sha256(checkpoint))
+-    STATE["status"] = "COMPLETE"; STATE["final_BN"] = bn_state(model)
++                    epoch=100,global_step=7400,protocol=context.state["protocol"],initial_state_hash=context.state["initial_state_hash"]),checkpoint)
++    context.state["final_checkpoint"] = dict(path=str(checkpoint.relative_to(ROOT)),sha256=sha256(checkpoint))
++    context.state["status"] = "COMPLETE"; context.state["final_BN"] = bn_state(model)
+ 
+ 
+ ORIGINAL_OPEN,ORIGINAL_IO_OPEN,ORIGINAL_OS_OPEN = builtins.open,io.open,os.open
+@@ -531,44 +558,59 @@
+ 
+ 
+ def main():
++    context = IntegrationContext(OUT)
++    context.state.update(protocol="clean-sscbm-stagea-seed0-v1",seed=0,status="PREPARING",
++        completed_epochs=0,optimizer_steps=0,training_image_exposures=0,
++        historical_checkpoint_loaded=False,test_accessed=False,run_id=context.run_id,
++        authorization="User authorizes repaired runner seed0 after every strict integration gate passes",
++        checkpoint_selection="fixed epoch 100 only; no validation selection")
++    if sys.argv[1:] == ["--context-regression-only"]:
++        from clean_baseline.runner_state_checks import module_probe
++        print(json.dumps(module_probe(sys.modules[__name__],context)),flush=True)
++        return
++    if sys.argv[1:]:
++        raise ValueError("Unknown runner arguments")
+     if (OUT/"execution_started.json").exists() or PROV.exists() or CURVES.exists() or REPORT.exists():
+         raise RuntimeError("Refuse overwrite/resume: a Stage A seed0 output already exists")
+     OUT.mkdir(parents=True,exist_ok=True)
+-    save_json(OUT/"execution_started.json",dict(seed=0,protocol=STATE["protocol"]))
++    save_json(OUT/"execution_started.json",dict(seed=0,protocol=context.state["protocol"]))
+     from clean_baseline.import_regression_checks import FreshImportChecks
+     from clean_baseline.pretrained_verification_checks import PretrainedVerificationChecks
++    from clean_baseline.runner_state_checks import RunnerStateChecks
+     from clean_baseline import integration_recovery as recovery
+     before = json.loads((OUT/"before_attempt.json").read_text())["sha256"]
+     authorized_changes = {"clean_baseline/stagea_seed0.py","clean_baseline/integration_recovery.py",
+                           "clean_baseline/import_regression_checks.py"}
+     protected_old = {k:v for k,v in before.items() if k not in authorized_changes}
+-    STATE["protected_old_artifact_hashes"] = protected_old
+-    STATE["authorized_source_changes"] = {k:dict(before=before[k],after=sha256(ROOT/k)) for k in authorized_changes}
+-    STATE["source_hashes"] = {str(p.relative_to(ROOT)):sha256(p) for p in sorted((ROOT/"clean_baseline").glob("*.py"))}
+-    STATE["accepted_patch_sha256"] = sha256(ROOT/"clean_baseline/patches/sscbm_clean_baseline.patch")
+-    with patch("builtins.open",checked_open),patch("io.open",checked_io_open),patch("os.open",checked_os_open),patch("torch.load",checked_torch_load):
++    context.state["protected_old_artifact_hashes"] = protected_old
++    context.state["authorized_source_changes"] = {k:dict(before=before[k],after=sha256(ROOT/k)) for k in authorized_changes}
++    context.state["source_hashes"] = {str(p.relative_to(ROOT)):sha256(p) for p in sorted((ROOT/"clean_baseline").glob("*.py"))}
++    context.state["accepted_patch_sha256"] = sha256(ROOT/"clean_baseline/patches/sscbm_clean_baseline.patch")
++    with patch("builtins.open",partial(checked_open,context)),patch("io.open",partial(checked_io_open,context)),patch("os.open",partial(checked_os_open,context)),patch("torch.load",partial(checked_torch_load,context)):
+         try:
+             old = json.loads((ROOT/"clean_baseline/evidence/input_provenance.json").read_text())
+             protected = {k:v for k,v in old["sha256"].items() if k.startswith(("models/","data/","configs/","train/","utils.py","cem/"))}
+             assert all(sha256(ROOT/p) == expected for p,expected in protected.items())
+-            STATE["input_hashes"] = protected
++            context.state["input_hashes"] = protected
++            context.sources["input_sha256"] = {k:v for k,v in protected.items() if k.startswith("data/")}
+             historical_inventory = inventory()
+-            STATE["historical_stat_inventory_hash"] = hashlib.sha256(json.dumps(historical_inventory,sort_keys=True).encode()).hexdigest()
+-            STATE["pretrained_weights"] = {k:dict(path=str(p),sha256=sha256(p)) for k,p in WEIGHTS.items()}
+-            STATE["versions"] = dict(python=sys.version,torch=torch.__version__,torchvision=torchvision.__version__,
++            context.state["historical_stat_inventory_hash"] = hashlib.sha256(json.dumps(historical_inventory,sort_keys=True).encode()).hexdigest()
++            context.state["pretrained_weights"] = {k:dict(path=str(p),sha256=sha256(p)) for k,p in WEIGHTS.items()}
++            context.sources["pretrained_weights"] = context.state["pretrained_weights"]
++            context.state["versions"] = dict(python=sys.version,torch=torch.__version__,torchvision=torchvision.__version__,
+                                       lightning=pl.__version__,numpy=np.__version__)
+             torch.set_num_threads(4)
+             assert all(sha256(ROOT/k)==v for k,v in protected_old.items())
+             suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+-                      for cls in (CleanBaselineChecks,FreshImportChecks,PretrainedVerificationChecks))
++                      for cls in (CleanBaselineChecks,FreshImportChecks,PretrainedVerificationChecks,RunnerStateChecks))
+             expected_checks = suite.countTestCases()
+             with (OUT/"checks/cpu_checks.log").open("w") as log,patch("torch.cuda.is_available",return_value=False):
+                 tests = unittest.TextTestRunner(stream=log,verbosity=2,failfast=True).run(suite)
+-            STATE["unit_checks"] = dict(passed=tests.wasSuccessful(),count=tests.testsRun,failures=len(tests.failures),errors=len(tests.errors))
+-            assert tests.wasSuccessful() and tests.testsRun == expected_checks == 31, "STOP: CPU unit checks failed"
+-            save_json(OUT/"checks/cpu_checks.json",STATE["unit_checks"])
++            context.state["unit_checks"] = dict(passed=tests.wasSuccessful(),count=tests.testsRun,failures=len(tests.failures),errors=len(tests.errors))
++            assert tests.wasSuccessful() and tests.testsRun == expected_checks == 43, "STOP: CPU unit checks failed"
++            save_json(OUT/"checks/cpu_checks.json",context.state["unit_checks"])
+             assert torch.cuda.is_available(), "CUDA is required; no silent CPU fallback"
+-            STATE["device"] = torch.cuda.get_device_name(0)
++            context.state["device"] = torch.cuda.get_device_name(0)
+             # Match Lightning's historical default benchmark=False, non-deterministic allowed.
+             torch.backends.cudnn.benchmark = False
+             torch.backends.cudnn.deterministic = False
+@@ -576,47 +618,49 @@
+             config = {k:v for k,v in base_config.items() if k not in ("dataset_config","runs","intervention_config")}
+             config.update(base_config["runs"][0])
+             assert config.get("model_pretrain_path") is None
+-            STATE["config"] = config; STATE["dataset_config"] = base_config["dataset_config"]
+-            recovery.PROTECTED_PATHS.update(ROOT/k for k in before)
+-            sys.addaudithook(recovery.audit)
+-            publish()
+-            STATE["phase"] = "real_loader_and_pretrained_verification"
+-            with patch.object(torch.optim.SGD,"step",recovery.forbidden_optimizer_step), \
+-                 patch.object(torch.optim.Adam,"step",recovery.forbidden_optimizer_step), \
+-                 patch.object(torch.optim.Optimizer,"step",recovery.forbidden_optimizer_step), \
+-                 patch.object(legacy,"NearestNeighbors",AuditedNeighbors), \
+-                 patch.object(legacy,"resnet50",verified_resnet50):
++            context.state["config"] = config; context.state["dataset_config"] = base_config["dataset_config"]
++            context.protected_paths.update(ROOT/k for k in protected_old)
++            access_audit = recovery.IntegrationAudit(context,sys.modules[__name__])
++            sys.addaudithook(access_audit.audit)
++            publish(context)
++            context.state["phase"] = "real_loader_and_pretrained_verification"
++            with patch.object(torch.optim.SGD,"step",access_audit.forbidden_optimizer_step), \
++                 patch.object(torch.optim.Adam,"step",access_audit.forbidden_optimizer_step), \
++                 patch.object(torch.optim.Optimizer,"step",access_audit.forbidden_optimizer_step), \
++                 patch.object(legacy,"NearestNeighbors",partial(audited_neighbors,context)), \
++                 patch.object(legacy,"resnet50",partial(verified_resnet50,context=context)):
+                 train,val,imbalance,_ = load_clean_train_validation(base_config["dataset_config"],labeled_ratio=.1,seed=0)
+-                assert state_digest(KNN_ENCODER["model"].state_dict()) == KNN_ENCODER["initial_state_hash"]
+-                STATE["KNN_encoder"] = dict(weights_and_BN_unchanged=True,forward_records=KNN_ENCODER["calls"])
+-                KNN_ENCODER.clear(); torch.cuda.empty_cache()
+-            STATE["L_membership"] = train.dataset.labeled_global_indices
+-            STATE["BCE_element_weights"] = imbalance
+-            STATE["phase"] = "real_model_integration_no_optimizer_steps"
+-            STATE["instrumented_integration"] = recovery.run_instrumented_checks(train,val,config,imbalance,"cuda:0")
+-            STATE["integration_gate_passed"] = True
+-            STATE["overlap_diagnosis"] = overlap_diagnosis(train.dataset)
++                assert state_digest(context.encoder["model"].state_dict()) == context.encoder["initial_state_hash"]
++                context.state["KNN_encoder"] = dict(weights_and_BN_unchanged=True,forward_records=context.encoder["calls"])
++                context.encoder.clear(); torch.cuda.empty_cache()
++            context.state["L_membership"] = train.dataset.labeled_global_indices
++            context.state["BCE_element_weights"] = imbalance
++            context.state["phase"] = "real_model_integration_no_optimizer_steps"
++            context.state["instrumented_integration"] = recovery.run_instrumented_checks(context,sys.modules[__name__],train,val,config,imbalance,"cuda:0")
++            context.state["integration_gate_passed"] = True
++            context.state["overlap_diagnosis"] = overlap_diagnosis(context, train.dataset)
+             print("INTEGRATION_GATE_PASS; starting fixed Stage A seed0 only",flush=True)
+-            STATE["phase"] = "formal_training"
+-            train_stage_a(train,val,config,imbalance,"cuda:0")
++            context.state["phase"] = "formal_training"
++            train_stage_a(context, train,val,config,imbalance,"cuda:0")
+             assert inventory() == historical_inventory, "Historical artifact inventory changed"
+             assert all(sha256(ROOT/p) == expected for p,expected in protected.items())
+-            assert all(sha256(ROOT/p) == expected for p,expected in STATE["source_hashes"].items())
++            assert all(sha256(ROOT/p) == expected for p,expected in context.state["source_hashes"].items())
+             assert all(sha256(ROOT/p)==expected for p,expected in protected_old.items())
+-            assert all(sha256(p)==STATE["pretrained_weights"][name]["sha256"] for name,p in WEIGHTS.items())
+-            assert_safe(); STATE["inputs_and_code_unchanged"] = True
++            assert all(sha256(p)==context.state["pretrained_weights"][name]["sha256"] for name,p in WEIGHTS.items())
++            assert_safe(context); context.state["inputs_and_code_unchanged"] = True
++            context.state["protected_old_artifacts_unchanged"] = True
+         except BaseException as error:
+-            STATE["status"] = "STOPPED"; STATE["error"] = f"{type(error).__name__}: {error}"
+-            if STATE.get("integration", {}).get("status") == "RUNNING":
+-                STATE["integration"].update(status="FAIL", error=STATE["error"])
+-                save_json(OUT/"integration_checks.json",STATE["integration"])
++            context.state["status"] = "STOPPED"; context.state["error"] = f"{type(error).__name__}: {error}"
++            if context.state.get("integration", {}).get("status") == "RUNNING":
++                context.state["integration"].update(status="FAIL", error=context.state["error"])
++                save_json(OUT/"integration_checks.json",context.state["integration"])
+             (OUT/"failure_traceback.txt").write_text(traceback.format_exc())
+             raise
+         finally:
+             if not CURVES.exists():
+                 CURVES.write_text("epoch,optimizer_steps,status\n")
+-            STATE["integration_access_audit"] = recovery.EVENTS
+-            publish(); make_report()
++            context.state["integration_access_audit"] = context.events
++            publish(context); make_report(context)
+ 
+ 
+ if __name__ == "__main__":
+--- a/clean_baseline/integration_recovery.py
++++ b/clean_baseline/integration_recovery.py
+@@ -1,154 +1,19 @@
+-"""Real Stage A integration recovery, with optimization/training disabled.
++"""Per-run integration probes. The active runner is injected, never reimported."""
+ 
+-Only writes to the recovery evidence directory; never invokes stagea_seed0.main.
+-On the first failed check it records the failure and exits without retrying.
+-"""
+-
+-import builtins
+ from contextlib import ExitStack
+-import hashlib
+-import io
+-import json
+ import os
+ from pathlib import Path
+-import sys
+ import traceback
+ from unittest.mock import patch
+ 
+-from clean_baseline import stagea_seed0 as stage
++import torch
++
+ from clean_baseline.sscbm import CleanSSCBM
+-from clean_baseline.pretrained_verification import verify_pretrained_state
+-
+-ROOT = Path(__file__).resolve().parents[1]
+-OUT = ROOT / "clean_baseline/runs/stagea_seed0_final/checks/real_integration"
+-RECEIPT = OUT / "recovery_execution.json"
+-EVENTS = dict(optimizer_step_calls=0, formal_training_calls=0, backward_calls=0,
+-              autograd_grad_calls=0, clean_run_step_calls=0, forward_calls=0,
+-              test_access_attempts=[], historical_checkpoint_access_attempts=[],
+-              old_report_write_attempts=[], dataset_open_events={}, call_records=[],
+-              loss_records=[], encoder_records=[], spatial_shape_records=[])
+-STATE = dict(status="PREPARING", optimizer_steps=0, formal_training_epochs=0,
+-             test_accessed=False, old_stagea_reports_overwritten=False)
+-OLD_OUTPUTS = {
+-    ROOT / "SSCBM_CLEAN_STAGEA_SEED0_RESULTS.md",
+-    ROOT / "SSCBM_CLEAN_STAGEA_SEED0_PROVENANCE.json",
+-    ROOT / "SSCBM_CLEAN_STAGEA_SEED0_TRAINING_CURVES.csv",
+-}
+-PROTECTED_PATHS = set()
+ 
+ 
+-def audit(event, args):
+-    if event != "open" or not isinstance(args[0], (str, bytes, os.PathLike)):
+-        return
+-    path = Path(os.fsdecode(args[0])).absolute()
+-    if path.name.lower() == "test.pkl":
+-        EVENTS["test_access_attempts"].append(str(path))
+-        raise RuntimeError("STOP: test.pkl access is forbidden")
+-    if (path.suffix in (".pt", ".ckpt") and stage.OUT not in path.parents) or ROOT / "checkpoints" in path.parents:
+-        EVENTS["historical_checkpoint_access_attempts"].append(str(path))
+-        raise RuntimeError("STOP: historical checkpoint access is forbidden")
+-    mode, flags = args[1:3]
+-    writable = (isinstance(mode, str) and any(c in mode for c in "wa+")) or (
+-        isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
+-    if path in OLD_OUTPUTS.union(PROTECTED_PATHS) and writable:
+-        EVENTS["old_report_write_attempts"].append(str(path))
+-        raise RuntimeError("STOP: original Stage A stop artifacts are immutable")
+-    if path.name in ("train.pkl", "val.pkl") and ROOT / "data" in path.parents:
+-        key = str(path.relative_to(ROOT))
+-        EVENTS["dataset_open_events"][key] = EVENTS["dataset_open_events"].get(key, 0) + 1
+-
+-
+-def forbidden_optimizer_step(*args, **kwargs):
+-    EVENTS["optimizer_step_calls"] += 1
+-    raise RuntimeError("STOP: optimizer.step is forbidden during integration recovery")
+-
+-
+-def forbidden_training(*args, **kwargs):
+-    EVENTS["formal_training_calls"] += 1
+-    raise RuntimeError("STOP: formal Stage A training is not authorized this turn")
+-
+-
+-ORIGINAL_RUN_STEP = CleanSSCBM._run_step
+-ORIGINAL_FORWARD = stage.ObservedSSCBM._forward
+-ORIGINAL_BACKWARD = stage.torch.Tensor.backward
+-ORIGINAL_GRAD = stage.torch.autograd.grad
+-ORIGINAL_FRESH = stage.fresh_model
+-ORIGINAL_RESNET50 = stage.legacy.resnet50
+-ORIGINAL_SPATIAL_ENCODER = stage.ObservedSSCBM.unlabeled_image_encoder
+-MODEL = {}
+-ENCODER = {}
+-
+-
+-def observed_run_step(self, batch, batch_idx, train=False, **kwargs):
+-    EVENTS["clean_run_step_calls"] += 1
+-    x,y,c,l,nc,nw = batch[:6]
+-    EVENTS["call_records"].append(dict(
+-        function="CleanSSCBM._run_step", file=ORIGINAL_RUN_STEP.__code__.co_filename,
+-        line=ORIGINAL_RUN_STEP.__code__.co_firstlineno, train=train,
+-        shapes=[list(t.shape) for t in batch[:6]], dtypes=[str(t.dtype) for t in batch[:6]],
+-        L=int(l.sum()), U=int((~l).sum()), GT_supervision_rows=int(l.sum()),
+-        pseudo_supervision_rows=int((~l).sum()), U_poison_input=bool(stage.torch.isnan(c[~l]).any())))
+-    return ORIGINAL_RUN_STEP(self,batch,batch_idx,train=train,**kwargs)
+-
+-
+-def observed_forward(self, x, *args, **kwargs):
+-    EVENTS["forward_calls"] += 1
+-    out = ORIGINAL_FORWARD(self,x,*args,**kwargs)
+-    EVENTS["call_records"].append(dict(function="ObservedSSCBM._forward -> CleanSSCBM._forward -> SSCBM._forward",
+-        train=kwargs.get("train",False), outputs=[list(t.shape) if isinstance(t,stage.torch.Tensor) else None for t in out]))
+-    return out
+-
+-
+-def observed_backward(tensor, *args, **kwargs):
+-    EVENTS["backward_calls"] += 1
+-    return ORIGINAL_BACKWARD(tensor,*args,**kwargs)
+-
+-
+-def observed_grad(*args, **kwargs):
+-    EVENTS["autograd_grad_calls"] += 1
+-    return ORIGINAL_GRAD(*args,**kwargs)
+-
+-
+-def observed_spatial_encoder(self, x):
+-    output = ORIGINAL_SPATIAL_ENCODER(self,x)
+-    EVENTS["spatial_shape_records"].append(dict(input=list(x.shape),output=list(output.shape)))
+-    return output
+-
+-
+-def loss_hook(name):
+-    def record(module, args, result):
+-        target = args[1]
+-        EVENTS["loss_records"].append(dict(route=name, prediction_shape=list(args[0].shape),
+-            target_shape=list(target.shape), target_min=float(target.min()), target_max=float(target.max()),
+-            target_finite=bool(stage.torch.isfinite(target).all()), loss=float(result.detach()),
+-            weight_shape=list(module.weight.shape) if module.weight is not None else None,
+-            finite=bool(stage.torch.isfinite(result))))
+-    return record
+-
+-
+-def observed_fresh(config, imbalance, device):
+-    model = ORIGINAL_FRESH(config,imbalance,device)
+-    MODEL["model"] = model
+-    MODEL["initial_parameter_hash"] = stage.state_digest(dict(model.named_parameters()))
+-    MODEL["initial_BN"] = stage.bn_state(model)
+-    for name, module in (("task_CE",model.loss_task),("native_L_BCE",model.loss_concept_labeled),
+-                         ("spatial_U_BCE",model.loss_concept_unlabeled)):
+-        module.register_forward_hook(loss_hook(name))
+-    return model
+-
+-
+-def observed_resnet50(*args, **kwargs):
+-    model = ORIGINAL_RESNET50(*args,**kwargs)
+-    weights = stage.checked_torch_load(stage.WEIGHTS["resnet50"], map_location="cpu", weights_only=True)
+-    digest = stage.state_digest(model.state_dict())
+-    verification = verify_pretrained_state(model,weights)
+-    ENCODER.update(model=model, initial_hash=digest, kwargs=kwargs, verification=verification)
+-    def record(module, args, output):
+-        assert not module.training and not stage.torch.is_grad_enabled()
+-        EVENTS["encoder_records"].append(dict(input=list(args[0].shape),output=list(output.shape),
+-                                              training=False,grad_enabled=False))
+-    model.register_forward_hook(record)
+-    return model
++def check_knn(context, reference, mapped, permission, *, k):
++    """Same strict consumer used by the real gate and the CPU module regression."""
++    return context.validate_neighbors(reference, mapped, permission, k=k)
+ 
+ 
+ def check_transforms(train, val):
+@@ -164,131 +29,137 @@
+                 batch_size=64,num_workers=4,train_steps=74,train_drop_last=True,validation_drop_last=False)
+ 
+ 
+-def run_instrumented_checks(train,val,config,imbalance,device):
+-    """Reusable gate. No optimizer updates; exceptions are propagated immediately."""
+-    output = stage.OUT / "checks/real_integration"
+-    output.mkdir(parents=True,exist_ok=True)
++class IntegrationAudit:
++    def __init__(self, context, runner):
++        self.context, self.runner = context, runner
++        self.model = None
++        self.initial_parameter_hash = None
++
++    def audit(self, event, args):
++        if event != "open" or not isinstance(args[0], (str, bytes, os.PathLike)):
++            return
++        path = Path(os.fsdecode(args[0])).resolve()
++        events, runner = self.context.events, self.runner
++        if path.name.lower() == "test.pkl":
++            events["test_access_attempts"].append(str(path))
++            raise RuntimeError("STOP: test.pkl access is forbidden")
++        if ((path.suffix in (".pt", ".ckpt") and self.context.output not in path.parents)
++                or runner.ROOT / "checkpoints" in path.parents):
++            events["historical_checkpoint_access_attempts"].append(str(path))
++            raise RuntimeError("STOP: historical checkpoint access is forbidden")
++        mode, flags = args[1:3]
++        writable = (isinstance(mode, str) and any(c in mode for c in "wa+")) or (
++            isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
++        if path in self.context.protected_paths and writable:
++            events["old_report_write_attempts"].append(str(path))
++            raise RuntimeError("STOP: previous reports and evidence are immutable")
++        if path.name in ("train.pkl", "val.pkl") and runner.ROOT / "data" in path.parents:
++            key = str(path.relative_to(runner.ROOT))
++            events["dataset_open_events"][key] = events["dataset_open_events"].get(key, 0) + 1
++
++    def forbidden_optimizer_step(self, *args, **kwargs):
++        self.context.events["optimizer_step_calls"] += 1
++        raise RuntimeError("STOP: optimizer.step is forbidden before the integration gate passes")
++
++    def forbidden_training(self, *args, **kwargs):
++        self.context.events["formal_training_calls"] += 1
++        raise RuntimeError("STOP: formal training is forbidden inside the integration gate")
++
++
++def run_instrumented_checks(context, runner, train, val, config, imbalance, device):
++    """No optimizer updates. All mutable instrumentation belongs to this run."""
++    output = context.output / "checks/real_integration"
++    output.mkdir(parents=True, exist_ok=True)
+     if (output/"recovery_execution.json").exists():
+         raise RuntimeError("Do not overwrite a previously executed gate")
+-    result = dict(status="RUNNING",optimizer_steps=0,formal_training_epochs=0)
++    audit = IntegrationAudit(context, runner)
++    events = context.events
++    result = dict(status="RUNNING", optimizer_steps=0, formal_training_epochs=0,
++                  run_id=context.run_id, active_runner_module=runner.__name__)
++    original_fresh = runner.fresh_model
++    original_run_step = CleanSSCBM._run_step
++    original_forward = runner.ObservedSSCBM._forward
++    original_spatial = runner.ObservedSSCBM.unlabeled_image_encoder
++    original_backward, original_grad = torch.Tensor.backward, torch.autograd.grad
++
++    def observed_run_step(self, batch, batch_idx, train=False, **kwargs):
++        events["clean_run_step_calls"] += 1
++        x,y,c,l,nc,nw = batch[:6]
++        events["call_records"].append(dict(function="CleanSSCBM._run_step",
++            file=original_run_step.__code__.co_filename, line=original_run_step.__code__.co_firstlineno,
++            train=train, shapes=[list(t.shape) for t in batch[:6]], dtypes=[str(t.dtype) for t in batch[:6]],
++            L=int(l.sum()), U=int((~l).sum()), GT_supervision_rows=int(l.sum()),
++            pseudo_supervision_rows=int((~l).sum()), U_poison_input=bool(torch.isnan(c[~l]).any())))
++        return original_run_step(self,batch,batch_idx,train=train,**kwargs)
++
++    def observed_forward(self, x, *args, **kwargs):
++        events["forward_calls"] += 1
++        out = original_forward(self,x,*args,**kwargs)
++        events["call_records"].append(dict(function="ObservedSSCBM._forward -> CleanSSCBM._forward -> SSCBM._forward",
++            train=kwargs.get("train",False), outputs=[list(t.shape) if isinstance(t,torch.Tensor) else None for t in out]))
++        return out
++
++    def observed_spatial(self, x):
++        output = original_spatial(self,x)
++        events["spatial_shape_records"].append(dict(input=list(x.shape),output=list(output.shape)))
++        return output
++
++    def observed_backward(tensor, *args, **kwargs):
++        events["backward_calls"] += 1
++        return original_backward(tensor,*args,**kwargs)
++
++    def observed_grad(*args, **kwargs):
++        events["autograd_grad_calls"] += 1
++        return original_grad(*args,**kwargs)
++
++    def loss_hook(name):
++        def record(module, args, value):
++            target = args[1]
++            events["loss_records"].append(dict(route=name, prediction_shape=list(args[0].shape),
++                target_shape=list(target.shape), target_min=float(target.min()), target_max=float(target.max()),
++                target_finite=bool(torch.isfinite(target).all()), loss=float(value.detach()),
++                weight_shape=list(module.weight.shape) if getattr(module,"weight",None) is not None else None,
++                finite=bool(torch.isfinite(value))))
++        return record
++
++    def observed_fresh(received_context, *args, **kwargs):
++        assert received_context is context, "Fresh model received another run's context"
++        model = original_fresh(received_context,*args,**kwargs)
++        audit.model = model
++        audit.initial_parameter_hash = runner.state_digest(dict(model.named_parameters()))
++        for name,module in (("task_CE",model.loss_task),("native_L_BCE",model.loss_concept_labeled),
++                            ("spatial_U_BCE",model.loss_concept_unlabeled)):
++            module.register_forward_hook(loss_hook(name))
++        return model
++
+     try:
+         result["transforms"] = check_transforms(train,val)
+         with ExitStack() as stack:
+-            for target,replacement in (
+-                ("torch.optim.SGD.step",forbidden_optimizer_step),
+-                ("torch.optim.Adam.step",forbidden_optimizer_step),
+-                ("torch.optim.Optimizer.step",forbidden_optimizer_step)):
+-                stack.enter_context(patch(target,replacement))
+-            stack.enter_context(patch.object(stage,"train_stage_a",forbidden_training))
+-            stack.enter_context(patch.object(stage,"fresh_model",observed_fresh))
++            for cls in (torch.optim.SGD,torch.optim.Adam,torch.optim.Optimizer):
++                stack.enter_context(patch.object(cls,"step",audit.forbidden_optimizer_step))
++            stack.enter_context(patch.object(runner,"train_stage_a",audit.forbidden_training))
++            stack.enter_context(patch.object(runner,"fresh_model",observed_fresh))
+             stack.enter_context(patch.object(CleanSSCBM,"_run_step",observed_run_step))
+-            stack.enter_context(patch.object(stage.ObservedSSCBM,"_forward",observed_forward))
+-            stack.enter_context(patch.object(stage.ObservedSSCBM,"unlabeled_image_encoder",observed_spatial_encoder))
+-            stack.enter_context(patch.object(stage.torch.Tensor,"backward",observed_backward))
+-            stack.enter_context(patch.object(stage.torch.autograd,"grad",observed_grad))
+-            result["integration"] = stage.integration(train,val,config,imbalance,device)
+-            model = MODEL["model"]
+-            final_hash = stage.state_digest(dict(model.named_parameters()))
+-            assert final_hash == MODEL["initial_parameter_hash"]
+-            result["parameter_integrity"] = dict(initial=MODEL["initial_parameter_hash"],final=final_hash,unchanged=True)
+-            assert stage.STATE["optimizer_steps"] == 0
+-            assert EVENTS["optimizer_step_calls"] == EVENTS["formal_training_calls"] == 0
+-            assert all(r["train"] for r in EVENTS["call_records"] if r["function"] == "CleanSSCBM._run_step")
+-            stage.assert_safe()
++            stack.enter_context(patch.object(runner.ObservedSSCBM,"_forward",observed_forward))
++            stack.enter_context(patch.object(runner.ObservedSSCBM,"unlabeled_image_encoder",observed_spatial))
++            stack.enter_context(patch.object(torch.Tensor,"backward",observed_backward))
++            stack.enter_context(patch.object(torch.autograd,"grad",observed_grad))
++            result["integration"] = runner.integration(context,train,val,config,imbalance,device)
++            final_hash = runner.state_digest(dict(audit.model.named_parameters()))
++            assert final_hash == audit.initial_parameter_hash
++            result["parameter_integrity"] = dict(initial=audit.initial_parameter_hash,final=final_hash,unchanged=True)
++            assert context.state["optimizer_steps"] == 0
++            assert events["optimizer_step_calls"] == events["formal_training_calls"] == 0
++            assert all(r["train"] for r in events["call_records"] if r["function"] == "CleanSSCBM._run_step")
++            runner.assert_safe(context)
+         result["status"] = "PASS"
+     except BaseException as error:
+-        result.update(status="FAIL",error=f"{type(error).__name__}: {error}",partial_integration=stage.STATE.get("integration"))
++        result.update(status="FAIL",error=f"{type(error).__name__}: {error}",partial_integration=context.state.get("integration"))
+         (output/"failure_traceback.txt").write_text(traceback.format_exc())
+         raise
+     finally:
+-        result["events"] = EVENTS
+-        stage.save_json(output/"recovery_execution.json",result)
+-        MODEL.clear()
+-    stage.torch.cuda.empty_cache()
++        result["events"] = events
++        runner.save_json(output/"recovery_execution.json",result)
++        audit.model = None
++    torch.cuda.empty_cache()
+     return result
+-
+-
+-def main():
+-    if RECEIPT.exists():
+-        raise RuntimeError("Recovery attempt already recorded; refuse overwrite or silent retry")
+-    before = json.loads((OUT/"before_recovery.json").read_text())
+-    # Only the authorized import-order fix may change an existing source.
+-    unchanged = {k:v for k,v in before["source_hashes_before"].items() if k != "clean_baseline/construction.py"}
+-    assert all(stage.sha256(ROOT/k) == v for k,v in unchanged.items())
+-    cpu_log = (OUT/"cpu_checks.log").read_text()
+-    assert "Ran 18 tests" in cpu_log and cpu_log.rstrip().endswith("OK")
+-    stage.OUT = OUT  # Redirect helper evidence; never call its publish/report/main.
+-    stage.STATE.clear()
+-    stage.STATE.update(status="INTEGRATION_ONLY",optimizer_steps=0,completed_epochs=0)
+-    sys.addaudithook(audit)
+-    try:
+-        STATE["pretrained_weights"] = {k:dict(path=str(v),sha256=stage.sha256(v)) for k,v in stage.WEIGHTS.items()}
+-        STATE["source_hashes"] = {str(p.relative_to(ROOT)):stage.sha256(p) for p in sorted((ROOT/"clean_baseline").glob("*.py"))}
+-        STATE["versions"] = dict(python=sys.version,torch=stage.torch.__version__,torchvision=stage.torchvision.__version__,
+-                                 lightning=stage.pl.__version__,numpy=stage.np.__version__)
+-        assert stage.torch.cuda.is_available(), "CUDA required; no CPU fallback"
+-        STATE["GPU"] = stage.torch.cuda.get_device_name(0)
+-        stage.torch.set_num_threads(4)
+-        stage.torch.backends.cudnn.benchmark = False
+-        stage.torch.backends.cudnn.deterministic = False
+-        config_file = stage.yaml.safe_load((ROOT/"configs/CUB-200-2011.yaml").read_text())
+-        config = {k:v for k,v in config_file.items() if k not in ("dataset_config","runs","intervention_config")}
+-        config.update(config_file["runs"][0]); assert config.get("model_pretrain_path") is None
+-        STATE["config"] = config; STATE["dataset_config"] = config_file["dataset_config"]
+-        with ExitStack() as stack:
+-            for target,replacement in (
+-                ("builtins.open",stage.checked_open),("io.open",stage.checked_io_open),
+-                ("os.open",stage.checked_os_open),("torch.load",stage.checked_torch_load),
+-                ("torch.optim.SGD.step",forbidden_optimizer_step),("torch.optim.Adam.step",forbidden_optimizer_step),
+-                ("torch.optim.Optimizer.step",forbidden_optimizer_step)):
+-                stack.enter_context(patch(target,replacement))
+-            stack.enter_context(patch.object(stage,"train_stage_a",forbidden_training))
+-            stack.enter_context(patch.object(stage,"main",forbidden_training))
+-            stack.enter_context(patch.object(stage.legacy,"NearestNeighbors",stage.AuditedNeighbors))
+-            stack.enter_context(patch.object(stage.legacy,"resnet50",observed_resnet50))
+-            stack.enter_context(patch.object(stage,"fresh_model",observed_fresh))
+-            stack.enter_context(patch.object(CleanSSCBM,"_run_step",observed_run_step))
+-            stack.enter_context(patch.object(stage.ObservedSSCBM,"_forward",observed_forward))
+-            stack.enter_context(patch.object(stage.ObservedSSCBM,"unlabeled_image_encoder",observed_spatial_encoder))
+-            stack.enter_context(patch.object(stage.torch.Tensor,"backward",observed_backward))
+-            stack.enter_context(patch.object(stage.torch.autograd,"grad",observed_grad))
+-            print("REAL_LOADER_CHECK_START",flush=True)
+-            train,val,imbalance,_ = stage.load_clean_train_validation(config_file["dataset_config"],labeled_ratio=.1,seed=0)
+-            assert stage.state_digest(ENCODER["model"].state_dict()) == ENCODER["initial_hash"]
+-            STATE["KNN_encoder"] = dict(pretrained_state_verified=True, weights_unchanged=True,
+-                constructor_kwargs=ENCODER["kwargs"],state_hash=ENCODER["initial_hash"],forward_chunks=len(EVENTS["encoder_records"]))
+-            ENCODER.clear(); stage.torch.cuda.empty_cache()
+-            STATE["transforms"] = check_transforms(train,val)
+-            STATE["permissions"] = dict(L=train.dataset.labeled_global_indices,U_count=4196,BCE_element_weights=imbalance)
+-            print("REAL_MODEL_INTEGRATION_CHECK_START",flush=True)
+-            STATE["integration"] = stage.integration(train,val,config,imbalance,"cuda:0")
+-            model = MODEL["model"]
+-            final_hash = stage.state_digest(dict(model.named_parameters()))
+-            assert final_hash == MODEL["initial_parameter_hash"], "Learned parameters changed despite optimizer guard"
+-            STATE["parameter_integrity"] = dict(initial=MODEL["initial_parameter_hash"],final=final_hash,unchanged=True,
+-                                                BN_buffers_changed_by_probe_only=True)
+-            assert stage.STATE["optimizer_steps"] == 0
+-            assert not EVENTS["optimizer_step_calls"] and not EVENTS["formal_training_calls"]
+-            assert all(r["train"] for r in EVENTS["call_records"] if r["function"] == "CleanSSCBM._run_step")
+-            stage.assert_safe()
+-        assert all(stage.sha256(ROOT/k) == v for k,v in unchanged.items())
+-        STATE["status"] = "ALL_INTEGRATION_CHECKS_PASS_AWAITING_USER_CONFIRMATION"
+-        STATE["ready_for_new_seed0_training_after_confirmation"] = True
+-        STATE["formal_runner_existing_output_policy"] = "stagea_seed0.main still refuses existing old stop outputs; explicit archival/output isolation is required before a future run"
+-        print("INTEGRATION_RECOVERY_PASS; optimizer_steps=0; formal_training_epochs=0; STOP_FOR_CONFIRMATION",flush=True)
+-    except BaseException as error:
+-        STATE["status"] = "STOPPED_ON_INTEGRATION_FAILURE"
+-        STATE["error"] = f"{type(error).__name__}: {error}"
+-        STATE["ready_for_new_seed0_training_after_confirmation"] = False
+-        STATE["partial_integration"] = stage.STATE.get("integration")
+-        (OUT/"recovery_failure_traceback.txt").write_text(traceback.format_exc())
+-        raise
+-    finally:
+-        STATE["events"] = EVENTS
+-        STATE["access_trace"] = {k:dict(v) if isinstance(v,stage.Counter) else v for k,v in stage.TRACE.items()}
+-        STATE["protected_old_artifacts_and_sources_unchanged"] = all(stage.sha256(ROOT/k) == v for k,v in unchanged.items())
+-        stage.save_json(RECEIPT,STATE)
+-
+-
+-if __name__ == "__main__":
+-    main()
+--- a/clean_baseline/import_regression_checks.py
++++ b/clean_baseline/import_regression_checks.py
+@@ -8,7 +8,7 @@
+ import unittest
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-OUT = ROOT / "clean_baseline/runs/stagea_seed0_final/checks"
++OUT = ROOT / "clean_baseline/runs/stagea_seed0_execution/checks"
+ 
+ 
+ class FreshImportChecks(unittest.TestCase):
+--- /dev/null
++++ b/clean_baseline/run_context.py
+@@ -0,0 +1,89 @@
++"""Explicit per-run audit storage; independent of the runner's import name."""
++
++from collections import Counter
++from dataclasses import dataclass, field
++import hashlib
++from pathlib import Path
++import uuid
++
++import numpy as np
++
++
++def array_digest(array):
++    array = np.ascontiguousarray(array)
++    digest = hashlib.sha256()
++    digest.update(str(array.dtype).encode())
++    digest.update(str(array.shape).encode())
++    digest.update(array.tobytes())
++    return digest.hexdigest()
++
++
++@dataclass
++class IntegrationContext:
++    output: Path
++    run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
++    state: dict = field(default_factory=dict)
++    trace: dict = field(default_factory=lambda: dict(
++        test_access_attempts=[], historical_load_attempts=[], torch_loads=[], dataset_opens=Counter()))
++    knn: dict = field(default_factory=dict)
++    encoder: dict = field(default_factory=dict)
++    sources: dict = field(default_factory=dict)
++    protected_paths: set = field(default_factory=set)
++    events: dict = field(default_factory=lambda: dict(
++        optimizer_step_calls=0, formal_training_calls=0, backward_calls=0,
++        autograd_grad_calls=0, clean_run_step_calls=0, forward_calls=0,
++        test_access_attempts=[], historical_checkpoint_access_attempts=[],
++        old_report_write_attempts=[], dataset_open_events={}, call_records=[],
++        loss_records=[], spatial_shape_records=[]))
++
++    def record_fit(self, features):
++        if "reference_features" in self.knn:
++            raise ValueError("KNN reference was already recorded for this run")
++        self.knn["reference_features"] = np.array(features, copy=True)
++        self.sources["reference_features_sha256"] = array_digest(features)
++        self.sources["loader_context_run_id"] = self.run_id
++
++    def record_query(self, features, distances, local_indices):
++        if "local_indices" in self.knn:
++            raise ValueError("KNN query was already recorded for this run")
++        for name, value in (("features", features), ("distances", distances), ("local_indices", local_indices)):
++            self.knn[name] = np.array(value, copy=True)
++            self.sources[name+"_sha256"] = array_digest(value)
++
++    def validate_neighbors(self, reference, mapped, permission, *, k):
++        required = {"reference_features", "features", "distances", "local_indices"}
++        missing = sorted(required - self.knn.keys())
++        if missing:
++            raise ValueError(f"Missing KNN audit evidence: {missing}")
++        reference, mapped, permission = map(np.asarray, (reference, mapped, permission))
++        features, local, distances = (self.knn[name] for name in ("features", "local_indices", "distances"))
++        if permission.dtype != np.bool_ or permission.ndim != 1:
++            raise ValueError("Expected one boolean permission per query")
++        if features.ndim != 2 or len(features) != len(permission) or not np.isfinite(features).all():
++            raise ValueError("Invalid query features or query length")
++        if reference.ndim != 1 or not np.issubdtype(reference.dtype, np.integer):
++            raise ValueError("Expected integer global reference indices")
++        if not len(reference) or not np.array_equal(reference, np.flatnonzero(permission)):
++            raise ValueError("Reference must equal the ordered, legal L membership")
++        if local.shape != (len(permission), k) or distances.shape != local.shape or mapped.shape != local.shape:
++            raise ValueError("Incorrect KNN query count or neighbor length")
++        if not np.issubdtype(local.dtype, np.integer) or not np.issubdtype(mapped.dtype, np.integer):
++            raise ValueError("Neighbor indices must be integers")
++        if (local < 0).any() or (local >= len(reference)).any():
++            raise ValueError("Local neighbor index is outside legal L reference")
++        if not np.isfinite(distances).all() or (distances < 0).any():
++            raise ValueError("Invalid KNN distances")
++        if not np.array_equal(mapped, reference[local]):
++            raise ValueError("Local/global KNN mapping differs")
++        if not np.array_equal(self.knn["reference_features"], features[reference]):
++            raise ValueError("Reference feature order differs from global L order")
++        for name in required:
++            if array_digest(self.knn[name]) != self.sources[name+"_sha256"]:
++                raise ValueError(f"KNN evidence was modified: {name}")
++        self.knn["reference_global_indices"] = reference.copy()
++        self.knn["global_indices"] = mapped.copy()
++        self.sources.update(reference_global_indices_sha256=array_digest(reference),
++                            global_indices_sha256=array_digest(mapped), integration_context_run_id=self.run_id)
++        return dict(run_id=self.run_id, exact_local_global_mapping=True, references_only_L=True,
++                    reference_count=len(reference), query_count=len(permission), k=k,
++                    loader_and_integration_share_context=True)
+--- /dev/null
++++ b/clean_baseline/runner_state_checks.py
+@@ -0,0 +1,119 @@
++"""CPU state regressions including a fresh, real python -m invocation."""
++
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import unittest
++
++import numpy as np
++
++from clean_baseline.run_context import IntegrationContext
++from clean_baseline.integration_recovery import check_knn
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def example(context):
++    features = np.array([[1.,0.],[0.,1.],[1.,1.],[-1.,0.]])
++    reference = np.array([1,3],dtype=np.int64)
++    local = np.array([[0,1],[0,1],[0,1],[1,0]],dtype=np.int64)
++    context.record_fit(features[reference])
++    context.record_query(features,np.zeros((4,2)),local)
++    permission = np.array([False,True,False,True])
++    return reference,reference[local],permission
++
++
++def module_probe(runner, context):
++    # The loader's real instrumentation and the real integration consumer.
++    features = np.array([[1.,0.],[0.,1.],[1.,1.],[-1.,0.]])
++    reference = np.array([1,3],dtype=np.int64)
++    neighbors = runner.audited_neighbors(context,n_neighbors=2,metric="cosine")
++    neighbors.fit(features[reference])
++    _,local = neighbors.kneighbors(features)
++    result = check_knn(context,reference,reference[local],np.array([False,True,False,True]),k=2)
++    assert neighbors.context is context
++    assert context.sources["loader_context_run_id"] == context.sources["integration_context_run_id"]
++    # Deliberately import the other spelling too: its functions consume the
++    # passed context correctly without any shared mutable runner globals.
++    from clean_baseline import stagea_seed0 as canonical
++    second = canonical.audited_neighbors(IntegrationContext(context.output),n_neighbors=2,metric="cosine")
++    second.fit(features[reference]); second.kneighbors(features)
++    assert second.context is not context and second.context.run_id != context.run_id
++    assert second.context.state == {} and second.context.events["forward_calls"] == 0
++    return dict(status="CONTEXT_MODULE_PASS",actual_module=runner.__name__,
++                duplicate_module_exercised=canonical is not runner,
++                loader_context_identity=id(neighbors.context),integration_context_identity=id(context),
++                run_state_isolated=True,optimizer_steps=context.state.get("optimizer_steps",0),
++                knn=result,local_indices=local.tolist(),global_indices=reference[local].tolist())
++
++
++class RunnerStateChecks(unittest.TestCase):
++    def context(self):
++        return IntegrationContext(ROOT/"clean_baseline/runs/stagea_seed0_execution")
++
++    def reject(self, mutate):
++        context = self.context(); ref,mapped,permission = example(context)
++        mutate(context,ref,mapped,permission)
++        with self.assertRaises(ValueError):
++            check_knn(context,ref,mapped,permission,k=2)
++
++    def test_real_module_entry(self):
++        env = dict(os.environ,CUDA_VISIBLE_DEVICES="",PYTHONDONTWRITEBYTECODE="1")
++        env.pop("PYTHONPATH",None)
++        command = [sys.executable,"-m","clean_baseline.stagea_seed0","--context-regression-only"]
++        child = subprocess.run(command,cwd=ROOT,env=env,capture_output=True,text=True,timeout=60)
++        output = self.context().output/"checks/context_module_entry.json"
++        output.write_text(json.dumps(dict(command=command,returncode=child.returncode,
++                                         stdout=child.stdout,stderr=child.stderr),indent=2)+"\n")
++        self.assertEqual(child.returncode,0,child.stderr)
++        receipt = json.loads(child.stdout)
++        self.assertEqual(receipt["actual_module"],"__main__")
++        self.assertTrue(receipt["duplicate_module_exercised"])
++        self.assertEqual(receipt["loader_context_identity"],receipt["integration_context_identity"])
++
++    def test_hand_mapping(self):
++        context = self.context(); ref,mapped,permission = example(context)
++        self.assertEqual(mapped.tolist(),[[1,3],[1,3],[1,3],[3,1]])
++        self.assertTrue(check_knn(context,ref,mapped,permission,k=2)["references_only_L"])
++
++    def test_missing_query(self):
++        self.reject(lambda c,r,m,p:c.knn.pop("local_indices"))
++
++    def test_missing_fit(self):
++        self.reject(lambda c,r,m,p:c.knn.pop("reference_features"))
++
++    def test_wrong_query_length(self):
++        self.reject(lambda c,r,m,p:c.knn.__setitem__("local_indices",c.knn["local_indices"][:-1]))
++
++    def test_out_of_range_local(self):
++        self.reject(lambda c,r,m,p:c.knn["local_indices"].__setitem__((0,0),2))
++
++    def test_negative_local(self):
++        self.reject(lambda c,r,m,p:c.knn["local_indices"].__setitem__((0,0),-1))
++
++    def test_illegal_reference(self):
++        self.reject(lambda c,r,m,p:r.__setitem__(0,0))
++
++    def test_incorrect_global(self):
++        self.reject(lambda c,r,m,p:m.__setitem__((0,0),3))
++
++    def test_feature_integrity(self):
++        self.reject(lambda c,r,m,p:c.knn["features"].__setitem__((0,0),123.))
++
++    def test_integer_index_required(self):
++        self.reject(lambda c,r,m,p:c.knn.__setitem__("local_indices",c.knn["local_indices"].astype(float)))
++
++    def test_run_isolation(self):
++        first,second = self.context(),self.context()
++        example(first)
++        first.state["optimizer_steps"] = 7; first.trace["torch_loads"].append("example")
++        first.events["backward_calls"] = 3; first.encoder["example"] = 1
++        self.assertEqual(second.knn,{})
++        self.assertEqual(second.sources,{})
++        self.assertEqual(second.state,{})
++        self.assertEqual(second.trace["torch_loads"],[])
++        self.assertEqual(second.events["backward_calls"],0)
++        self.assertEqual(second.encoder,{})
++        self.assertNotEqual(first.run_id,second.run_id)

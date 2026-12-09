@@ -1,0 +1,32 @@
+{
+  "protocol": "existing-concept-faithful-F0-reproduction-only-20261104",
+  "stagea_seed": 0,
+  "baseline_protocol_file": "concept_consistent_reweight/reference/F0_protocol.json",
+  "source_registry": "submission_review_20261104/stagea_inventory.json",
+  "modes": {"reproduce": [0], "conditional-repeats": [1, 2]},
+  "settings": {"epochs": 20, "batch_size": 64, "drop_last": false, "num_workers": 0, "optimizer": "Adam", "head_lr": 0.0001, "native_lr": 0.00001, "betas": [0.9, 0.999], "eps": 1e-8, "weight_decay": 0, "teacher_weight": 0.05, "concept_weight": 0.1, "teacher_temperature": 1, "schedule_seed_offset": 120031, "augmentation_seed_offset": 240037, "ce_views": "mean_primary_secondary", "kl_views": "mean_same_view_teacher_primary_secondary", "bce_views": "unweighted_primary_L_only", "normalization_mean": [0.5, 0.5, 0.5], "normalization_std": [2, 2, 2], "eval_crop_size": 299, "precision": "float32_no_amp_no_clipping", "scheduler": null},
+  "trainable_parameters": 7892233,
+  "physical_image_exposures_per_run": 95920,
+  "augmented_view_exposures_per_run": 191840,
+  "legal_L_BCE_exposures_per_run": 12000,
+  "optimizer_steps_per_run": 1500,
+  "raw_sample_weight": 1,
+  "initial_tensor_state_sha256": "219612b598b33f877279b1b53a646250fbe47403498b37b2ede42f293ead2556",
+  "historical_source_sha256": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358"
+  },
+  "publication_claim": "baseline reproduction only; same StageA parent for every fine-tuning RNG; no new method and no independent-StageA multi-seed claim",
+  "evaluation": "all requested training completes before VAL; original1198 primary and fixed1197 sensitivity; TEST forbidden",
+  "assistant_execution": "NOT_RUN_STATIC_PREPARATION_ONLY"
+}

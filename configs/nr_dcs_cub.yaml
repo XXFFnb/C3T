@@ -1,0 +1,45 @@
+# Fixed one-shot seed0 pilot. No tuning flags or automatic test/seed expansion.
+protocol: nr-dcs-cub-seed0-fixed-v1
+seed: 0
+checkpoint: clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt
+checkpoint_sha256: 84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c
+train: data/CUB_200_2011/class_attr_data_10/train.pkl
+train_sha256: 442e22efbfdd655b5929792c8cf4af79a38585337c1300e57052e9bf25dcfa2c
+val: data/CUB_200_2011/class_attr_data_10/val.pkl
+val_sha256: af8974727cdf58bf94182a7d8e0edb78128fbde360071529461329ea4674800a
+images: data/CUB_200_2011/images
+historical_sources: clean_baseline/runs/stagea_seed0_numeric_repair/knn_sources.json
+historical_membership: clean_baseline/evidence/input_provenance.json
+reference_predictions: clean_baseline/runs/stageb_seed0_selected_class_replay/C0_validation_epoch00.npz
+output: diagnostic_results/nr_dcs_cub_seed0_v1
+classes: 200
+concepts: 112
+embedding_size: 32
+train_count: 4796
+val_count: 1198
+concept_labeled_count: 600
+quota_per_class: 3
+topk: 10
+rho: 0.5
+lambda_robust: 0.5
+epochs: 20
+batch_size: 64
+steps_per_epoch: 74
+learning_rate: 0.0001
+betas: [0.9, 0.999]
+eps: 0.00000001
+weight_decay: 0.0
+teacher_weight: 0.05
+base_weight: 0.15
+temperature: 2.0
+class_chunk: 32
+random_d_seed: 730021
+shuffle_seed: 0
+snapshot_epochs: [0, 1, 5, 10, 20]
+# These are reporting groups, not training rival/support selection.
+report_pairs: [[117, 84], [102, 101], [120, 126], [173, 42], [38, 154]]
+replay_logits_atol: 0.0003
+replay_logits_rtol: 0.00001
+replay_p_atol: 0.000003
+# New user requirement: a >=2 pp signal against BOTH main controls.
+signal_macro_pp: 2.0

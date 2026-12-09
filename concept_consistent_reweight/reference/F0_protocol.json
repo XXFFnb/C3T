@@ -1,0 +1,79 @@
+{
+  "protocol": "nacr-concept-faithful-cub-fixed-v1",
+  "classes": 200,
+  "concepts": 112,
+  "embedding_size": 32,
+  "train": "data/CUB_200_2011/class_attr_data_10/train.pkl",
+  "train_sha256": "442e22efbfdd655b5929792c8cf4af79a38585337c1300e57052e9bf25dcfa2c",
+  "val": "data/CUB_200_2011/class_attr_data_10/val.pkl",
+  "val_sha256": "af8974727cdf58bf94182a7d8e0edb78128fbde360071529461329ea4674800a",
+  "images": "data/CUB_200_2011/images",
+  "image_reference": "clean_baseline/runs/stagea_seed0_numeric_repair/knn_sources.json",
+  "train_count": 4796,
+  "val_count": 1198,
+  "concept_L_count": 600,
+  "concept_L_per_class": 3,
+  "arms": [
+    "F0",
+    "FR",
+    "FN"
+  ],
+  "epochs": 20,
+  "batch_size": 64,
+  "drop_last": false,
+  "num_workers": 0,
+  "optimizer": "Adam",
+  "head_lr": 0.0001,
+  "native_lr": 0.00001,
+  "betas": [
+    0.9,
+    0.999
+  ],
+  "eps": 1e-8,
+  "weight_decay": 0,
+  "teacher_weight": 0.05,
+  "concept_weight": 0.1,
+  "teacher_temperature": 1,
+  "schedule_seed_offset": 120031,
+  "augmentation_seed_offset": 240037,
+  "ce_views": "mean_primary_secondary",
+  "kl_views": "mean_same_view_teacher_primary_secondary",
+  "bce_views": "unweighted_primary_L_only",
+  "normalization_mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "normalization_std": [
+    2,
+    2,
+    2
+  ],
+  "eval_crop_size": 299,
+  "precision": "float32_no_amp_no_clipping",
+  "scheduler": null,
+  "epoch_selection": "fixed_epoch20_only_after_all_training",
+  "replay_logits_atol": 0.0003,
+  "replay_logits_rtol": 0.00001,
+  "replay_p_atol": 0.000003,
+  "clear_gain_min_pp": 1,
+  "seed_sources": {
+    "0": {
+      "checkpoint": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+      "checkpoint_sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+      "provenance": "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json",
+      "permission_reference": "clean_baseline/evidence/input_provenance.json",
+      "permission_reference_sha256": "084693d2cad05bff22fab5216ff4b732ce4cf0c846ec7ccee79d0108e768499a",
+      "reference_predictions": "clean_baseline/runs/stageb_seed0_selected_class_replay/C0_validation_epoch00.npz",
+      "expected_C0_overall": 0.7237061769616027
+    }
+  },
+  "primary_augmentation": {
+    "type": "C0_eval_CenterCrop299_ToTensor_Normalize",
+    "randomness": false
+  },
+  "secondary_augmentation": {
+    "same_primary_center_crop": true,
+    "flip_p": 0.5
+  }
+}

@@ -1,0 +1,511 @@
+--- a/clean_baseline/sscbm.py
++++ b/clean_baseline/sscbm.py
+@@ -7,15 +7,46 @@
+ from train.utils import compute_accuracy as task_accuracy
+ 
+ 
+-def normalized_pseudo_concepts(nbr_c, nbr_w):
+-    """The loader supplies nonnegative weights whose rows already sum to one."""
++PSEUDO_BOUNDARY_ATOL = 1e-6
++NEIGHBOR_WEIGHT_SUM_ATOL = 1e-6
++
++
++def repair_pseudo_boundary(raw, *, diagnostics=None):
++    """Correct only verified rounding drift; reject genuinely invalid targets."""
++    if raw.numel() == 0 or not torch.isfinite(raw).all():
++        raise ValueError("Pseudo concepts must be nonempty and finite")
++    excess = torch.maximum((-raw).clamp_min(0), (raw-1).clamp_min(0))
++    if (excess > PSEUDO_BOUNDARY_ATOL).any():
++        raise ValueError("Pseudo concept boundary error exceeds fixed absolute tolerance 1e-6")
++    corrected = raw.clamp(0,1)
++    if not torch.isfinite(corrected).all() or (corrected < 0).any() or (corrected > 1).any():
++        raise ValueError("Repaired pseudo concepts are outside [0,1]")
++    interior = (raw >= 0) & (raw <= 1)
++    if not torch.equal(corrected[interior],raw[interior]):
++        raise ValueError("Legal pseudo concept values changed")
++    if diagnostics is not None:
++        diagnostics.update(raw_min=float(raw.detach().min()),raw_max=float(raw.detach().max()),
++            corrected_min=float(corrected.detach().min()),corrected_max=float(corrected.detach().max()),
++            below_zero=int((raw<0).sum()),above_one=int((raw>1).sum()),
++            corrected_elements=int((raw != corrected).sum()),
++            max_correction=float((corrected-raw).detach().abs().max()),
++            legal_values_unchanged=True,boundary_atol=PSEUDO_BOUNDARY_ATOL)
++    return corrected
++
++
++def normalized_pseudo_concepts(nbr_c, nbr_w, *, diagnostics=None):
++    """The original normalized weighted sum, with strict numerical validation."""
+     if nbr_c.ndim != 3 or nbr_w.shape != nbr_c.shape[:2] or nbr_w.shape[1] == 0:
+         raise ValueError("Expected concepts [B,K,C] and weights [B,K], K > 0")
+     if not torch.isfinite(nbr_w).all() or (nbr_w < 0).any():
+         raise ValueError("Neighbor weights must be finite and nonnegative")
+-    if not torch.allclose(nbr_w.sum(1), torch.ones_like(nbr_w[:, 0]), atol=1e-6):
++    if not torch.isfinite(nbr_c).all() or (nbr_c < 0).any() or (nbr_c > 1).any():
++        raise ValueError("Neighbor concepts must be finite and strictly inside [0,1]")
++    if not torch.allclose(nbr_w.sum(1), torch.ones_like(nbr_w[:, 0]),
++                          atol=NEIGHBOR_WEIGHT_SUM_ATOL,rtol=0):
+         raise ValueError("Neighbor weights must already sum to one")
+-    return (nbr_c * nbr_w.unsqueeze(-1)).sum(dim=1).float()
++    raw = (nbr_c * nbr_w.unsqueeze(-1)).sum(dim=1).float()
++    return repair_pseudo_boundary(raw,diagnostics=diagnostics)
+ 
+ 
+ class CleanSSCBM(SSCBM):
+@@ -60,8 +91,15 @@
+         labeled_loss = (self.loss_concept_labeled(c_sem[l], c[l])
+                         if l.any() else c_sem.sum() * 0)
+         unlabeled_loss = spatial_q.sum() * 0
++        self.last_pseudo_numeric = dict(status="EMPTY_U",corrected_elements=0,max_correction=0.)
+         if (~l).any():
+-            pseudo = normalized_pseudo_concepts(nbr_c, nbr_w)
++            self.last_pseudo_numeric = dict(status="PASS")
++            pseudo = normalized_pseudo_concepts(nbr_c, nbr_w,diagnostics=self.last_pseudo_numeric)
++            if not torch.isfinite(pseudo[~l]).all() or (pseudo[~l]<0).any() or (pseudo[~l]>1).any():
++                raise ValueError("Spatial BCE target must be finite and strictly inside [0,1]")
++            self.last_pseudo_numeric.update(diagnostics_scope="all batch neighbor targets; BCE consumes U only",
++                BCE_U_rows=int((~l).sum()),BCE_target_min=float(pseudo[~l].detach().min()),
++                BCE_target_max=float(pseudo[~l].detach().max()))
+             unlabeled_loss = self.loss_concept_unlabeled(spatial_q[~l].float(), pseudo[~l])
+         loss = (task_loss + self.concept_loss_weight_labeled * labeled_loss
+                 + self.concept_loss_weight_unlabeled * unlabeled_loss)
+--- a/clean_baseline/stagea_seed0.py
++++ b/clean_baseline/stagea_seed0.py
+@@ -39,13 +39,14 @@
+ from clean_baseline.unit_checks import CleanBaselineChecks, OBSERVATIONS
+ from clean_baseline.pretrained_verification import verify_pretrained_state
+ from clean_baseline.run_context import IntegrationContext, array_digest
++from clean_baseline.verified_knn_cache import certified_cache_loader
+ from data import cub_loader as legacy
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-OUT = ROOT / "clean_baseline/runs/stagea_seed0_execution"
+-PROV = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json"
+-CURVES = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_CURVES.csv"
+-REPORT = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_RESULTS.md"
++OUT = ROOT / "clean_baseline/runs/stagea_seed0_numeric_repair"
++PROV = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json"
++CURVES = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_CURVES.csv"
++REPORT = ROOT / "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_RESULTS.md"
+ WEIGHTS = {
+     "resnet34": Path.home()/".cache/torch/hub/checkpoints/resnet34-b627a593.pth",
+     "resnet50": Path.home()/".cache/torch/hub/checkpoints/resnet50-0676ba61.pth",
+@@ -220,6 +221,37 @@
+ 
+ def device_batch(batch, device):
+     return tuple(t.to(device) for t in batch[:6])
++
++
++def all_training_pseudo_check(context,dataset,device):
++    indices=np.stack([n["indices"] for n in dataset.neighbor])
++    weights=np.stack([n["weights"] for n in dataset.neighbor])
++    assert np.isin(indices,dataset.labeled_global_indices).all()
++    concepts=np.asarray([[dataset.data[int(i)]["attribute_label"] for i in row] for row in indices])
++    assert concepts.shape==(4796,3,112) and np.isfinite(concepts).all()
++    raw_numpy=(concepts*weights[:,:,None]).astype(np.float32).sum(1,dtype=np.float32)
++    assert np.isfinite(raw_numpy).all() and raw_numpy.min()>=-1e-6 and raw_numpy.max()<=1+1e-6
++    expected=json.loads((ROOT/"SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json").read_text())["post_stop_numeric_diagnostic"]
++    above=int((raw_numpy>1).sum()); below=int((raw_numpy<0).sum())
++    assert above==expected["above_one_entries"]==1985 and below==expected["below_zero_entries"]==0
++    permission=np.array([dataset.l_choice[i] for i in range(len(dataset))])
++    numpy_result=dict(raw_min=float(raw_numpy.min()),raw_max=float(raw_numpy.max()),above_one=above,below_zero=below,
++        above_one_U=int((raw_numpy[~permission]>1).sum()),above_one_L=int((raw_numpy[permission]>1).sum()),
++        independent_previous_1985_verified=True,arithmetic="NumPy float32; current cached weights and only legal L concepts")
++    cpu_audit={}; gpu_audit={}
++    c,w=torch.from_numpy(concepts),torch.from_numpy(weights)
++    with torch.no_grad():
++        cpu=normalized_pseudo_concepts(c,w,diagnostics=cpu_audit)
++        gpu=normalized_pseudo_concepts(c.to(device),w.to(device),diagnostics=gpu_audit).cpu()
++    result=dict(status="PASS",samples=4796,K=3,concept_slots=4796*112,legal_L_reference_only=True,
++        U_GT_concepts_used=False,numpy=numpy_result,torch_CPU=cpu_audit,torch_GPU=gpu_audit,
++        CPU_GPU_corrected_bitwise_equal=bool(torch.equal(cpu,gpu)),
++        CPU_GPU_corrected_max_abs_difference=float((cpu-gpu).abs().max()),
++        prior_failed_GPU_tensor_reproduced=False,
++        interpretation="New full-data GPU/CPU checks; independent NumPy reproduction of the saved-cache 1985 slots. Old failed GPU batch was not captured.")
++    np.savez_compressed(context.output/"all_training_pseudo_corrected.npz",cpu=cpu.numpy(),gpu=gpu.numpy())
++    save_json(context.output/"all_training_pseudo_numeric.json",result)
++    return result
+ 
+ 
+ def integration(context, train, val, config, imbalance, device):
+@@ -256,6 +288,7 @@
+         assert torch.isnan(item[2]).all() and torch.isfinite(item[4]).all()
+     finally:
+         for row, values in zip(ds.data, originals): row["attribute_label"] = values
++    report["all_training_pseudo"] = all_training_pseudo_check(context,ds,device)
+     model = fresh_model(context, config, imbalance, device)
+     model.train(); initial_bn = bn_state(model)
+     batch = device_batch(next(iter(train)), device)
+@@ -268,17 +301,22 @@
+     torch.testing.assert_close(loss.detach(), expected)
+     report["call_path"] = model.last_call_path
+     report["losses"] = {k:float(pieces[k]) for k in ("task_loss", "c_loss_labeled", "c_loss_unlabeled", "loss")}
++    report["first_batch_pseudo_numeric"] = dict(model.last_pseudo_numeric)
+     loss.backward(); total_norm, groups = finite_gradients(model)
+     assert all(value > 0 for value in groups.values())
+     report["gradient_norm"] = total_norm; report["gradient_groups"] = groups
+     report["BN_train"] = dict(before=initial_bn, after=bn_state(model))
+     model.zero_grad(set_to_none=True)
++    assert all(report["BN_train"]["after"]["counters"][key]-initial_bn["counters"][key]==2 for key in initial_bn["counters"])
+     # With identical RNG, poison only U concept values. No optimizer update.
+     rng = torch.get_rng_state(); cuda_rng = torch.cuda.get_rng_state_all()
+     baseline_loss, _ = model._run_step(batch, 0, train=True)
+     baseline_value = baseline_loss.detach().clone()
+     baseline_outputs = tuple(t.clone() for t in model.observed)
+     baseline_mask = model.effective_intervention_mask.clone()
++    baseline_loss.backward(); finite_gradients(model)
++    baseline_gradients = {n:p.grad.detach().cpu().clone() for n,p in model.named_parameters()}
++    model.zero_grad(set_to_none=True)
+     del baseline_loss
+     torch.set_rng_state(rng); torch.cuda.set_rng_state_all(cuda_rng)
+     poisoned = list(batch); poisoned[2] = c.clone(); poisoned[2][~l] = float("nan")
+@@ -287,9 +325,19 @@
+     torch.testing.assert_close(baseline_value, poison_loss)
+     for a,b in zip(baseline_outputs, model.observed): torch.testing.assert_close(a,b)
+     torch.testing.assert_close(baseline_mask, model.effective_intervention_mask)
+-    concept_input_grad, = torch.autograd.grad(poison_loss, poisoned[2])
++    concept_input_grad, = torch.autograd.grad(poison_loss, poisoned[2],retain_graph=True)
+     assert not torch.count_nonzero(concept_input_grad[~l]) and torch.isfinite(concept_input_grad).all()
+-    report["U_permission"] = dict(loss_invariant=True, predictions_invariant=True, intervention_invariant=True,
++    poison_loss.backward(); finite_gradients(model)
++    gradient_max_difference=0.
++    for name,parameter in model.named_parameters():
++        actual=parameter.grad.detach().cpu()
++        torch.testing.assert_close(actual,baseline_gradients[name],rtol=1e-5,atol=1e-7)
++        gradient_max_difference=max(gradient_max_difference,float((actual-baseline_gradients[name]).abs().max()))
++    model.zero_grad(set_to_none=True)
++    del baseline_gradients
++    report["U_permission"] = dict(parameter_gradients_invariant=True,parameter_gradient_max_abs_difference=gradient_max_difference,
++                                  parameter_gradient_rtol=1e-5,parameter_gradient_atol=1e-7,
++                                  loss_invariant=True, predictions_invariant=True, intervention_invariant=True,
+                                   input_GT_U_gradient_zero=True, BCE_weights_invariant=True, dataset_poison_checked=True)
+     del poison_loss, concept_input_grad, baseline_outputs, poisoned
+     # Independently verify each existing loss route reaches the intended parameter.
+@@ -301,13 +349,26 @@
+     for name,(module,param) in routes.items():
+         handles.append(module.register_forward_hook(lambda m,a,o,n=name: route_norms.__setitem__(n,o)))
+     loss, _ = model._run_step(batch, 0, train=True)
++    route_gradient_report = {}
++    parameters = list(model.named_parameters())
+     for name,(_,parameter) in routes.items():
+-        gradient, = torch.autograd.grad(route_norms[name], parameter, retain_graph=True)
+-        assert torch.isfinite(gradient).all() and torch.count_nonzero(gradient)
++        assert torch.isfinite(route_norms[name])
++        gradients = torch.autograd.grad(route_norms[name], [p for _,p in parameters],retain_graph=True,allow_unused=True)
++        selected = dict(zip((n for n,_ in parameters),gradients))
++        connected = {n:g for n,g in selected.items() if g is not None}
++        assert connected and all(torch.isfinite(g).all() for g in connected.values())
++        parameter_name = next(n for n,p in parameters if p is parameter)
++        gradient = connected[parameter_name]
++        assert torch.count_nonzero(gradient)
++        route_gradient_report[name] = dict(connected_parameters=len(connected),all_connected_gradients_finite=True,
++            norm=float(sum(g.double().square().sum() for g in connected.values()).sqrt()),
++            required_parameter=parameter_name,required_gradient_norm=float(gradient.norm()))
+         route_norms[name] = float(gradient.norm())
++        del gradient, gradients, selected, connected
+     for h in handles: h.remove()
+     report["independent_loss_route_gradient_norms"] = route_norms
+-    del loss
++    report["independent_loss_gradient_coverage"] = route_gradient_report
++    del loss, parameters
+     report["empty_subsets"] = []
+     for allowed in (True, False):
+         indices = [i for i in range(len(ds)) if ds.l_choice[i] == allowed][:64]
+@@ -412,16 +473,23 @@
+ 
+ def make_report(context):
+     status = context.state["status"]
+-    content = ["# Clean SSCBM Stage A — Seed 0 Execution Results", "", f"状态：**{status}**。", "",
++    content = ["# Clean SSCBM Stage A — Seed 0 Pseudo Numerical Repair Results", "", f"状态：**{status}**。", "",
+                "仅 seed0 Stage A；无 Stage B、无新增 D-CGFS 模块、无 test。固定 final epoch，不根据 validation 选择模型。", "",
+                f"已完成 epochs：{context.state['completed_epochs']}/100；optimizer steps：{context.state['optimizer_steps']}/7400；训练曝光：{context.state['training_image_exposures']}/473600。", ""]
+     if "error" in context.state: content += [f"停止原因：`{context.state['error']}`", ""]
++    numeric=context.state.get("integration",{}).get("all_training_pseudo")
++    if numeric:
++        content += ["全部4796张训练图 pseudo 数值复核：`all_training_pseudo_numeric.json`；"
++                    "GPU/CPU/NumPy 分别记录，不冒充上一轮失败GPU tensor逐项复现。", ""]
+     cpu = context.state.get("unit_checks",{})
++    content += ["数值修复只作用于独立 clean normalized_pseudo_concepts：概念严格[0,1]、权重有限非负，"
++                "权重和绝对容差1e-6/rtol=0；raw必须finite，边界误差超过1e-6即停止。仅对已确认的小误差clamp，"
++                "合法区间内部逐项不变，BCE之前再次检查[0,1]。没有额外除K、label smoothing、epsilon bias或改loss。", ""]
+     content += [f"CPU 检查：{cpu.get('count',0)} 项，PASS={cpu.get('passed',False)}；"
+                 f"真实 gate PASS={context.state.get('integration_gate_passed',False)}。", "",
+                 "runner 修复：新增 IntegrationContext，显式传递 KNN、来源 hash、encoder、STATE、访问 TRACE 和 gate EVENTS。"
+                 "recovery 接收当前 runner 对象，不重新按包名导入 runner。保持原 python -m 启动路径；无算法或训练配置变更。", "",
+-                "本轮源码 diff：`clean_baseline/patches/stagea_runner_context_repair.patch`；"
++                "本轮源码 diff：`clean_baseline/patches/stagea_pseudo_numeric_repair.patch`；"
+                 "修复前源码与全部旧产物 hash：新目录的 `source_before/` 和 `before_attempt.json`。", ""]
+     for check in context.state.get("pretrained_verifications",[]):
+         content += [f"{check['model']} 严格校验：{check['status']}；原始 tensor "
+@@ -429,7 +497,7 @@
+                     f"{check['additional_BN_counter_count']} 个；checkpoint SHA256 `{check['file_sha256']}`。", ""]
+     if not any(v['model']=='resnet34' for v in context.state.get('pretrained_verifications',[])):
+         content += ["实际 ResNet34 校验：尚未执行；不以 CPU 合成回归代替真实权重验证。", ""]
+-    content += ["独立输出目录：`clean_baseline/runs/stagea_seed0_execution/`。真实集成证据：`integration_checks.json` 与 `checks/real_integration/recovery_execution.json`；逐batch路径、shape、权限和梯度：`batch_receipts.csv`；全部200类结果：`class_accuracy.csv`；逐概念计数：`concept_metrics.csv`。", "",
++    content += ["独立输出目录：`clean_baseline/runs/stagea_seed0_numeric_repair/`。真实集成证据：`integration_checks.json` 与 `checks/real_integration/recovery_execution.json`；逐batch路径、shape、权限和梯度：`batch_receipts.csv`；全部200类结果：`class_accuracy.csv`；逐概念计数：`concept_metrics.csv`。", "",
+                 "训练 online task 指标使用训练时 L-only intervention 与随机增强。train-labeled generalization gap 另用 epoch 结束后的同权重、eval BN、与 val 一样的 transform、无 GT intervention 的 600 张 L 推理计算；不将 online 指标混为该 gap。", "",
+                 "validation 没有 U 训练分区，unlabeled pseudo loss 是 N/A，不使用 validation GT 构造 pseudo target；spatial 对 GT 的指标与 native 分开。", "",
+                 "scheduler 由原 configure_optimizers 创建。原 Lightning training_step 默认只按 step 记录 loss；epoch 调度使用最后一个 training batch 的 loss，不使用 val 或伪造 epoch mean 的 monitor。CSV 同时记录 epoch loss均值与实际 scheduler monitor。", "",
+@@ -451,7 +519,7 @@
+         content += ["", f"最后完成轮梯度 norm mean/max：{e['gradient_norm_mean']:.6f}/{e['gradient_norm_max']:.6f}；"
+                     f"L/U exposures：{e['L_exposures']}/{e['U_exposures']}。", ""]
+     if "final_checkpoint" in context.state: content += [f"独立 final checkpoint：`{context.state['final_checkpoint']['path']}`，SHA256 `{context.state['final_checkpoint']['sha256']}`。", ""]
+-    content += ["完整hash、严格预训练tensor校验、初始化、预算、数据权限和文件访问记录见 `SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json`；epoch curves见 `SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_CURVES.csv`。未执行轮次不填数值；若没有final checkpoint，则训练尚未完成。", "",
++    content += ["完整hash、严格预训练tensor校验、初始化、预算、数据权限和文件访问记录见 `SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json`；epoch curves见 `SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_CURVES.csv`。未执行轮次不填数值；若没有final checkpoint，则训练尚未完成。", "",
+                 "该结果不与历史非clean分数直接作方法优势比较。完成seed0后停止，等待下一步确认。", ""]
+     content += [f"test 访问尝试：{len(context.trace['test_access_attempts'])+len(context.events['test_access_attempts'])}；"
+                 f"历史 checkpoint 加载/访问尝试：{len(context.trace['historical_load_attempts'])+len(context.events['historical_checkpoint_access_attempts'])}。", ""]
+@@ -501,6 +569,7 @@
+             last_loss = float(loss.detach())
+             rows.append(dict(epoch=epoch,step=step+1,global_step=context.state["optimizer_steps"],L=n_l,U=n_u,
+                               concept_GT_supervision_images=n_l,pseudo_supervision_images=n_u,
++                              pseudo_numeric=json.dumps(model.last_pseudo_numeric,sort_keys=True),
+                               x_shape=str(list(x.shape)),native_shape=str(list(p.shape)),spatial_shape=str(list(q.shape)),
+                               neighbor_shape=str(list(nc.shape)),clean_call_path=model.last_call_path,
+                               intervention_U_slots=int(torch.count_nonzero(model.effective_intervention_mask[~l])),
+@@ -577,15 +646,20 @@
+     from clean_baseline.import_regression_checks import FreshImportChecks
+     from clean_baseline.pretrained_verification_checks import PretrainedVerificationChecks
+     from clean_baseline.runner_state_checks import RunnerStateChecks
++    from clean_baseline.pseudo_numeric_checks import PseudoNumericChecks
+     from clean_baseline import integration_recovery as recovery
+     before = json.loads((OUT/"before_attempt.json").read_text())["sha256"]
+-    authorized_changes = {"clean_baseline/stagea_seed0.py","clean_baseline/integration_recovery.py",
+-                          "clean_baseline/import_regression_checks.py"}
++    authorized_changes = {"clean_baseline/stagea_seed0.py",
++                          "clean_baseline/import_regression_checks.py","clean_baseline/runner_state_checks.py","clean_baseline/sscbm.py"}
+     protected_old = {k:v for k,v in before.items() if k not in authorized_changes}
+     context.state["protected_old_artifact_hashes"] = protected_old
+     context.state["authorized_source_changes"] = {k:dict(before=before[k],after=sha256(ROOT/k)) for k in authorized_changes}
+     context.state["source_hashes"] = {str(p.relative_to(ROOT)):sha256(p) for p in sorted((ROOT/"clean_baseline").glob("*.py"))}
+     context.state["accepted_patch_sha256"] = sha256(ROOT/"clean_baseline/patches/sscbm_clean_baseline.patch")
++    context.state["numeric_repair_patch_sha256"] = sha256(ROOT/"clean_baseline/patches/stagea_pseudo_numeric_repair.patch")
++    context.state["numeric_policy"] = dict(boundary_absolute_tolerance=1e-6,weight_sum_atol=1e-6,
++        weight_sum_rtol=0,illegal_neighbor_concepts_rejected=True,nonfinite_raw_rejected=True,
++        legal_interior_values_unchanged=True,only_verified_boundary_drift_clamped=True)
+     with patch("builtins.open",partial(checked_open,context)),patch("io.open",partial(checked_io_open,context)),patch("os.open",partial(checked_os_open,context)),patch("torch.load",partial(checked_torch_load,context)):
+         try:
+             old = json.loads((ROOT/"clean_baseline/evidence/input_provenance.json").read_text())
+@@ -602,12 +676,12 @@
+             torch.set_num_threads(4)
+             assert all(sha256(ROOT/k)==v for k,v in protected_old.items())
+             suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+-                      for cls in (CleanBaselineChecks,FreshImportChecks,PretrainedVerificationChecks,RunnerStateChecks))
++                      for cls in (CleanBaselineChecks,FreshImportChecks,PretrainedVerificationChecks,RunnerStateChecks,PseudoNumericChecks))
+             expected_checks = suite.countTestCases()
+             with (OUT/"checks/cpu_checks.log").open("w") as log,patch("torch.cuda.is_available",return_value=False):
+                 tests = unittest.TextTestRunner(stream=log,verbosity=2,failfast=True).run(suite)
+             context.state["unit_checks"] = dict(passed=tests.wasSuccessful(),count=tests.testsRun,failures=len(tests.failures),errors=len(tests.errors))
+-            assert tests.wasSuccessful() and tests.testsRun == expected_checks == 43, "STOP: CPU unit checks failed"
++            assert tests.wasSuccessful() and tests.testsRun == expected_checks == 59, "STOP: CPU unit checks failed"
+             save_json(OUT/"checks/cpu_checks.json",context.state["unit_checks"])
+             assert torch.cuda.is_available(), "CUDA is required; no silent CPU fallback"
+             context.state["device"] = torch.cuda.get_device_name(0)
+@@ -626,13 +700,19 @@
+             context.state["phase"] = "real_loader_and_pretrained_verification"
+             with patch.object(torch.optim.SGD,"step",access_audit.forbidden_optimizer_step), \
+                  patch.object(torch.optim.Adam,"step",access_audit.forbidden_optimizer_step), \
+-                 patch.object(torch.optim.Optimizer,"step",access_audit.forbidden_optimizer_step), \
+-                 patch.object(legacy,"NearestNeighbors",partial(audited_neighbors,context)), \
+-                 patch.object(legacy,"resnet50",partial(verified_resnet50,context=context)):
+-                train,val,imbalance,_ = load_clean_train_validation(base_config["dataset_config"],labeled_ratio=.1,seed=0)
+-                assert state_digest(context.encoder["model"].state_dict()) == context.encoder["initial_state_hash"]
+-                context.state["KNN_encoder"] = dict(weights_and_BN_unchanged=True,forward_records=context.encoder["calls"])
+-                context.encoder.clear(); torch.cuda.empty_cache()
++                 patch.object(torch.optim.Optimizer,"step",access_audit.forbidden_optimizer_step):
++                # Freshly verify the actual ResNet50 state even when reusing its
++                # certified features. No GPU image extraction or cache mutation.
++                encoder = verified_resnet50(pretrained=True,context=context)
++                encoder.eval()
++                assert state_digest(encoder.state_dict()) == context.encoder["initial_state_hash"]
++                context.state["KNN_encoder"] = dict(weights_and_BN_unchanged=True,
++                    verification_mode="fresh exact state verification; certified prior feature cache",forward_records=[])
++                context.encoder.clear(); del encoder
++                cached_neighbors = certified_cache_loader(context,ROOT,WEIGHTS)
++                with patch.object(legacy.CUBDataset,"nearest_neighbors_resnet",cached_neighbors):
++                    train,val,imbalance,_ = load_clean_train_validation(base_config["dataset_config"],labeled_ratio=.1,seed=0)
++                torch.cuda.empty_cache()
+             context.state["L_membership"] = train.dataset.labeled_global_indices
+             context.state["BCE_element_weights"] = imbalance
+             context.state["phase"] = "real_model_integration_no_optimizer_steps"
+--- a/clean_baseline/import_regression_checks.py
++++ b/clean_baseline/import_regression_checks.py
+@@ -8,7 +8,7 @@
+ import unittest
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-OUT = ROOT / "clean_baseline/runs/stagea_seed0_execution/checks"
++OUT = ROOT / "clean_baseline/runs/stagea_seed0_numeric_repair/checks"
+ 
+ 
+ class FreshImportChecks(unittest.TestCase):
+--- a/clean_baseline/runner_state_checks.py
++++ b/clean_baseline/runner_state_checks.py
+@@ -51,7 +51,7 @@
+ 
+ class RunnerStateChecks(unittest.TestCase):
+     def context(self):
+-        return IntegrationContext(ROOT/"clean_baseline/runs/stagea_seed0_execution")
++        return IntegrationContext(ROOT/"clean_baseline/runs/stagea_seed0_numeric_repair")
+ 
+     def reject(self, mutate):
+         context = self.context(); ref,mapped,permission = example(context)
+--- /dev/null
++++ b/clean_baseline/pseudo_numeric_checks.py
+@@ -0,0 +1,94 @@
++"""Deterministic CPU regressions for numerical targets, without optimizer steps."""
++
++import unittest
++
++import torch
++
++from clean_baseline.sscbm import normalized_pseudo_concepts, repair_pseudo_boundary
++from clean_baseline.unit_checks import model_pair, batch
++
++
++class PseudoNumericChecks(unittest.TestCase):
++    def inputs(self):
++        return torch.ones(1,3,2),torch.tensor([[.36591655015945435,.33254435658454895,.3015391528606415]],dtype=torch.float32)
++
++    def test_real_rounding_bce_backward(self):
++        concepts,weights=self.inputs(); raw=(concepts*weights[:,:,None]).sum(1)
++        self.assertEqual(raw.max().item(),1.0000001192092896)
++        audit={}; target=normalized_pseudo_concepts(concepts,weights,diagnostics=audit)
++        self.assertTrue(torch.equal(target,torch.ones_like(target)))
++        self.assertEqual(audit['corrected_elements'],2)
++        self.assertEqual(audit['max_correction'],1.1920928955078125e-7)
++        logits=torch.zeros_like(target,requires_grad=True)
++        loss=torch.nn.functional.binary_cross_entropy(logits.sigmoid(),target)
++        loss.backward(); self.assertTrue(torch.isfinite(loss)); self.assertTrue(torch.isfinite(logits.grad).all())
++
++    def test_all_zero(self):
++        c,w=self.inputs(); self.assertTrue(torch.equal(normalized_pseudo_concepts(c*0,w),torch.zeros(1,2)))
++
++    def test_mixed_binary(self):
++        c,w=self.inputs(); c[0,1,0]=0; c[0,0,1]=0
++        raw=(c*w[:,:,None]).sum(1)
++        self.assertTrue(torch.equal(normalized_pseudo_concepts(c,w),raw))
++
++    def test_interior_bitwise_unchanged(self):
++        c,w=self.inputs(); c=torch.tensor([[[.2,.8],[.4,.6],[.5,.5]]])
++        self.assertTrue(torch.equal(normalized_pseudo_concepts(c,w),(c*w[:,:,None]).sum(1)))
++
++    def test_small_lower_boundary(self):
++        raw=torch.tensor([-1e-7,.5,1.],dtype=torch.float64)
++        self.assertTrue(torch.equal(repair_pseudo_boundary(raw),torch.tensor([0.,.5,1.],dtype=torch.float64)))
++
++    def test_exact_legal_bounds(self):
++        raw=torch.tensor([0.,.001,.999,1.]); self.assertTrue(torch.equal(repair_pseudo_boundary(raw),raw))
++
++    def test_nonfinite_neighbor_concepts(self):
++        for value in (float('nan'),float('inf'),-float('inf')):
++            c,w=self.inputs(); c[0,0,0]=value
++            with self.subTest(value=value),self.assertRaises(ValueError): normalized_pseudo_concepts(c,w)
++
++    def test_nonfinite_weights(self):
++        for value in (float('nan'),float('inf'),-float('inf')):
++            c,w=self.inputs(); w[0,0]=value
++            with self.subTest(value=value),self.assertRaises(ValueError): normalized_pseudo_concepts(c,w)
++
++    def test_negative_weight(self):
++        c,w=self.inputs(); w[0,0]=-1e-8
++        with self.assertRaises(ValueError):normalized_pseudo_concepts(c,w)
++
++    def test_wrong_normalization(self):
++        c,w=self.inputs(); w*=.9
++        with self.assertRaises(ValueError):normalized_pseudo_concepts(c,w)
++
++    def test_absolute_normalization_tolerance(self):
++        # Previously the implicit rtol could accept this. Raw interior targets
++        # do not justify accepting unnormalized weights.
++        c=torch.full((1,3,2),.5); w=torch.tensor([[.4,.3,.300005]],dtype=torch.float64)
++        with self.assertRaises(ValueError):normalized_pseudo_concepts(c,w)
++
++    def test_illegal_neighbor_concepts(self):
++        for value in (-1e-8,1.0000001,-.1,1.1):
++            c,w=self.inputs(); c[0,0,0]=value
++            with self.subTest(value=value),self.assertRaises(ValueError):normalized_pseudo_concepts(c,w)
++
++    def test_illegal_raw_boundary(self):
++        for value in (-1.001e-6,1+1.001e-6,-.1,1.1):
++            with self.subTest(value=value),self.assertRaises(ValueError):repair_pseudo_boundary(torch.tensor([value],dtype=torch.float64))
++
++    def test_raw_nan_inf(self):
++        for value in (float('nan'),float('inf'),-float('inf')):
++            with self.subTest(value=value),self.assertRaises(ValueError):repair_pseudo_boundary(torch.tensor([value]))
++
++    def test_empty_L_batch(self):
++        _,model=model_pair(); data=list(batch(mask=(False,)*4)); c,w=self.inputs()
++        data[4]=c.repeat(4,1,1);data[5]=w.repeat(4,1)
++        loss,result=model._run_step(tuple(data),0,train=True); loss.backward()
++        self.assertEqual(float(result['c_loss_labeled']),0.)
++        self.assertTrue(torch.isfinite(loss));self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
++        self.assertEqual(model.last_pseudo_numeric['corrected_elements'],8)
++
++    def test_empty_U_batch(self):
++        _,model=model_pair(); loss,result=model._run_step(batch(mask=(True,)*4),0,train=True); loss.backward()
++        self.assertEqual(float(result['c_loss_unlabeled']),0.)
++        self.assertTrue(torch.isfinite(loss));self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
++        self.assertEqual(model.last_pseudo_numeric['status'],'EMPTY_U')
+--- /dev/null
++++ b/clean_baseline/verified_knn_cache.py
+@@ -0,0 +1,60 @@
++"""Reuse only a fully certified current clean cache; preserve legacy KNN values."""
++
++import hashlib
++import json
++
++import numpy as np
++
++from clean_baseline.audit_inputs import sha256
++from clean_baseline.run_context import array_digest
++
++
++def certified_cache_loader(context, root, pretrained_files):
++    source=root/'clean_baseline/runs/stagea_seed0_execution'
++    prior=json.loads((root/'SSCBM_CLEAN_STAGEA_SEED0_EXECUTION_PROVENANCE.json').read_text())
++    manifest=json.loads((source/'knn_sources.json').read_text())
++    receipt=prior['integration']['knn']
++    assert sha256(source/'knn_provenance.npz')==receipt['file_sha256'], 'KNN NPZ hash differs'
++    assert sha256(source/'knn_sources.json')==receipt['sources_file_sha256'], 'KNN sources hash differs'
++    assert manifest['input_sha256']==context.sources['input_sha256'], 'Cache input manifest differs'
++    assert all(sha256(root/name)==expected for name,expected in manifest['input_sha256'].items()), 'Cache input bytes differ'
++    assert manifest['pretrained_weights']==context.state['pretrained_weights']
++    assert all(sha256(pretrained_files[name])==entry['sha256'] for name,entry in manifest['pretrained_weights'].items())
++    assert sha256(root/'data/cub_loader.py')==prior['input_hashes']['data/cub_loader.py'], 'KNN implementation differs'
++    assert sha256(root/'clean_baseline/cub.py')==prior['source_hashes']['clean_baseline/cub.py'], 'Clean loader differs'
++    assert receipt['exact_local_global_mapping'] and receipt['references_only_L'] and receipt['k']==3
++    assert manifest['knn_preprocessing']=='legacy nearest_neighbors_resnet: Resize(256), CenterCrop(224), ToTensor, ImageNet Normalize; eval/no_grad'
++    assert any(v['model']=='resnet50' and v['status']=='PASS' for v in prior['pretrained_verifications'])
++    with np.load(source/'knn_provenance.npz',allow_pickle=False) as archive:
++        required={'features','reference_features','distances','local_indices','reference_global_indices','global_indices','normalized_weights'}
++        assert set(archive.files)==required, 'Missing or unknown cache arrays'
++        arrays={name:archive[name].copy() for name in required}
++    for name in required-{'normalized_weights'}:
++        key=name+'_sha256'
++        assert key in manifest and array_digest(arrays[name])==manifest[key], f'Array hash differs: {name}'
++    distances=arrays['distances']; weights=1/(distances+1e-6)
++    weights=weights/weights.sum(1,keepdims=True)
++    assert np.array_equal(weights,arrays['normalized_weights']), 'Original inverse-distance normalization differs'
++    assert arrays['features'].shape==(4796,1000) and arrays['local_indices'].shape==(4796,3)
++    context.state['KNN_cache']=dict(status='HASHES_VERIFIED_AWAITING_DATASET_BINDING',source=str(source.relative_to(root)),
++        npz_sha256=receipt['file_sha256'],manifest_sha256=receipt['sources_file_sha256'],
++        source_run_id=receipt['run_id'],K=3,metric='cosine',distance_epsilon=1e-6,
++        cache_inputs_rehashed=True,weights_preserved_exactly=True,cache_regenerated=False,
++        old_GPU_failed_target_not_captured=True)
++
++    def cached_neighbors(dataset,k=3):
++        assert dataset.clean_training and k==3
++        reference=np.asarray(dataset.labeled_global_indices,dtype=np.int64)
++        assert np.array_equal(reference,arrays['reference_global_indices']), 'L membership changed'
++        order=hashlib.sha256(json.dumps([r['img_path'] for r in dataset.data],ensure_ascii=False).encode()).hexdigest()
++        assert order==manifest['train_image_order_sha256'], 'Training image order changed'
++        assert array_digest(reference)==manifest['reference_membership_sha256']
++        assert all(not np.any(row['attribute_label']) for i,row in enumerate(dataset.data) if not dataset.l_choice[i])
++        context.record_fit(arrays['reference_features'])
++        context.record_query(arrays['features'],distances,arrays['local_indices'])
++        context.validate_neighbors(reference,arrays['global_indices'],np.array([dataset.l_choice[i] for i in range(len(dataset))]),k=3)
++        context.sources.update(cache_source_run_id=receipt['run_id'],train_image_order_sha256=order,
++                               reference_membership_sha256=array_digest(reference),knn_preprocessing=manifest['knn_preprocessing'])
++        context.state['KNN_cache']['status']='PASS'
++        return [dict(indices=local.copy(),weights=weight.copy()) for local,weight in zip(arrays['local_indices'],arrays['normalized_weights'])]
++    return cached_neighbors

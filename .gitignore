@@ -65,3 +65,9 @@ cem/
 baseline/*.pdf
 baseline/*.docx
 *.docx
+
+# Local model weights and experiment outputs
+*.pt
+*.npy
+*.npz
+runs/

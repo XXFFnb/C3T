@@ -1,0 +1,225 @@
+{
+  "codex_gpu_execution_allowed": false,
+  "data_preparation": {
+    "plan": "sealed_diagnostic_inventory_only_not_fresh_raw_verification",
+    "prepared_default": "awa2_c3t_generalization/prepared/closedset_v2",
+    "raw_reverification_required_before_data_PASS": true,
+    "verify": "owner_full_raw_image_hash_decode_plus_resource_file_identity_required"
+  },
+  "dataset": {
+    "attribute_semantics": "class_level_proxy_not_image_specific_ground_truth",
+    "attribute_source": "predicate-matrix-binary.txt",
+    "classes": 50,
+    "concept_positive_threshold": 0.5,
+    "concepts": 85,
+    "expected_eligible_images": 37238,
+    "expected_images": 37322,
+    "expected_raw_images": 37322,
+    "name": "Animals_with_Attributes2",
+    "no_new_continuous_threshold": true,
+    "official_url": "https://cvml.ista.ac.at/AwA2/",
+    "pre_split_exclusion": {
+      "conflict_groups_sha256": "a592b2f289359c0bb7d2cfebd42441e2280ad0b61c2d502c2ce7928c465794f5",
+      "count": 84,
+      "diagnostic_seal_sha256": "6f5aa98b93769f4c1567af4c9318fcf7cf8f5560d0d2b8267f924c7f563e0815",
+      "inventory_sha256": "8e40e6efec11d471bf40a759ec280703885e92569f69957c8a899c4e84d54073",
+      "labels_reassigned": false,
+      "list": "awa2_c3t_generalization/proposals/conflict_exclusion_v2/PROPOSED_EXCLUSIONS.csv",
+      "list_sha256": "26c7d249d4f3f30afb368f33279e166b99fe532f8304c4976f4048364ff6258d",
+      "physical_files_deleted": false,
+      "rule": "exclude_all_members_of_every_cross_class_exact_byte_or_pixel_component"
+    },
+    "reviewed_local_metadata_sha256": {
+      "README-attributes.txt": "6a41c31a002c38a4aba6086853a676c2421ea3505e635b31a520c4e7e7a9653c",
+      "README-images.txt": "900f8df6544ba42e49981d9ac61eca6fc4ca3f5941dbdb964605dc8caf6a940f",
+      "classes.txt": "691c8c92db822894436225c814252dd2eddf086c75392db4b950d3081de87dfc",
+      "predicate-matrix-binary.txt": "7bb736f49b12777325c2920df9b196a8809904728f43ee5197d2359c699b6123",
+      "predicate-matrix-continuous.txt": "616ad16c4636a8ab3845c83ddc83e5e24a2d3430dfa4574048674403e59ec146",
+      "predicates.txt": "cf0a47c75895f1b4bdabb08273fb142e78f2b5373c246f1a83b37fe970c3c79f",
+      "testclasses.txt": "94192a9325beddb4016aec0f68df360c1b72c65e186242b3d53d9ead8d58bc0a",
+      "trainclasses.txt": "cc7248e05eccc436f7f8337e8ae6f056acd4e4444692851dfd431c8604d522f5"
+    },
+    "root": "data/AwA2/Animals_with_Attributes2"
+  },
+  "delivery_status": "OWNER_APPROVED_V2_DATA_PREPARATION_ONLY",
+  "evaluation": {
+    "checkpoint": "fixed_final_epoch20",
+    "concept_decision": "p_greater_than_or_equal_to_0.5",
+    "concept_label_note": "class_level_attribute_proxy_not_image_level_faithfulness",
+    "concept_macro_f1": "mean_positive_class_F1_over_85_attributes",
+    "concept_threshold": 0.5,
+    "concepts": 85,
+    "implemented": false,
+    "paired_differences": [
+      "D-B",
+      "M-B",
+      "D-C",
+      "M-C"
+    ],
+    "split": "VAL_only_after_all_predeclared_training",
+    "standard_deviation_ddof": 1,
+    "task_classes": 50,
+    "test_inference_enabled": false,
+    "units": "percent_or_percentage_points",
+    "zero_division": 0
+  },
+  "expected_split_counts": {
+    "TEST": 3765,
+    "TRAIN": 29773,
+    "VAL": 3700
+  },
+  "finetune": {
+    "B": "no_extra",
+    "C": "extra_primary_TRAIN_L_concept_BCE",
+    "D": "original_correct_polarity_Top1_C3T_global_valid_mean",
+    "M": "correct_polarity_Top3_C3T_global_valid_triple_mean",
+    "adapter_lr": 0.0001,
+    "arms": [
+      "B",
+      "C",
+      "D",
+      "M"
+    ],
+    "augmentation_seed_offset": 240037,
+    "auxiliary_view": "primary_only",
+    "batch_size": 64,
+    "bce": "primary_TRAIN_L_only_unweighted_element_mean",
+    "bce_weight": 0.1,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "ce": "mean_of_primary_and_secondary",
+    "dino_view": "same_actual_crop_and_flip_Resize224_BICUBIC_antialias_ImageNetNormalize",
+    "drop_last": false,
+    "epochs": 20,
+    "eps": 1e-08,
+    "extra_weight": 0.1,
+    "final_checkpoint_epoch": 20,
+    "head_lr": 0.0001,
+    "implemented": false,
+    "kl": "same_view_frozen_AwA2_StageA_C0_two_view_mean",
+    "kl_temperature": 1,
+    "kl_weight": 0.05,
+    "native_lr": 1e-05,
+    "num_workers": 0,
+    "optimizer": "Adam",
+    "partial_seed_policy": "FT0_all_four_arms_only_preliminary_no_stability_claim_no_performance_based_pruning",
+    "precision": "FP32_no_AMP_no_clipping",
+    "primary_view": "RGB_CenterCrop299_ToTensor_Normalize_mean0.5_std2",
+    "schedule_seed_offset": 120031,
+    "scheduler": null,
+    "secondary_view": "same_crop_horizontal_flip_p0.5",
+    "seeds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "test_access": false,
+    "updates_per_model": "20 * ceil(Ntrain / 64)",
+    "validation_during_training": false,
+    "weight_decay": 0
+  },
+  "formal_training_ready": false,
+  "model": {
+    "adapter": "LayerNorm768_eps1e-5_affine_then_Linear768_512_zero_initialized",
+    "classes": 50,
+    "classifier": "Linear2720_50",
+    "concepts": 85,
+    "context_activation": "leakyrelu",
+    "dino_cls_dim": 768,
+    "embedding_size": 32,
+    "native_dim": 2720,
+    "preserved_resnet_fc_out": 1000,
+    "resnet_pool_dim": 512,
+    "shared_probability_generator": true
+  },
+  "parent_protocol": "awa2-closedset-contentgroup-l150-v1",
+  "parent_protocol_sha256": "a39ee9bab106492d1b22bfe306b7e50cd418ab661c06aa515c0a6ca8d6b08aa0",
+  "proposal_approved": true,
+  "proposal_seal_sha256": "58c8ad1a6886741b0bdde0d05840472a4b2174e49fc5079a8ce8577ac2163ba4",
+  "protocol": "awa2-closedset-contentgroup-l150-conflict-excluded-v2",
+  "resources": {
+    "dinov2_vitb14": {
+      "commit": "7764ea0f912e53c92e82eb78a2a1631e92725fc8",
+      "identity": "rced/runs/seed0/teacher/assets/official_identity.json",
+      "identity_sha256": "da376d07a1cee6ec044457cefeacbecaf5b267140fade9cf493887a85cd4fb7f",
+      "origin": "official_DINOv2_LVD142M_same_as_CUB",
+      "path": "rced/runs/seed0/teacher/assets/dinov2_vitb14_pretrain.pth",
+      "repo": "rced/runs/seed0/teacher/assets/repo",
+      "sha256": "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73"
+    },
+    "downloads_allowed": false,
+    "pretraining_overlap_excluded": false,
+    "resnet34": {
+      "origin": "ImageNet_same_as_CUB",
+      "path": "~/.cache/torch/hub/checkpoints/resnet34-b627a593.pth",
+      "sha256": "b627a593bcbe140c234610266fe4f8ae95ea42fc881d091c9b6052e6b1d0590f"
+    },
+    "resnet50_stagea_knn": {
+      "origin": "ImageNet_visual_KNN_resource_already_used_in_clean_CUB_StageA",
+      "path": "~/.cache/torch/hub/checkpoints/resnet50-0676ba61.pth",
+      "sha256": "0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a"
+    }
+  },
+  "split": {
+    "cross_class_duplicates": "STOP_IF_ANY_REMAIN_AFTER_FIXED_PRE_SPLIT_EXCLUSION",
+    "labeled_per_class": 3,
+    "labeled_seed": 1702,
+    "labeled_total": 150,
+    "labeled_unit": "one_lexicographic_representative_of_each_of_three_distinct_TRAIN_groups",
+    "name": "custom_closed_set_not_original_paper_exact_split",
+    "near_duplicate_detection": "NOT_PERFORMED",
+    "ordering": "SHA256_JSON_of_namespace_seed_classID_groupID_then_groupID",
+    "same_class_duplicates": "retain_in_one_split",
+    "seed": 1701,
+    "test_groups": "remainder",
+    "train_group_fraction": [
+      4,
+      5
+    ],
+    "unit": "connected_components_of_equal_file_or_decoded_RGB_sha256",
+    "val_group_fraction": [
+      1,
+      10
+    ]
+  },
+  "stagea": {
+    "augmentation": "ColorJitter_brightness32/255_saturation0.5_1.5_RandomResizedCrop299_RandomHorizontalFlip_ToTensor_Normalize0.5_2",
+    "batch_size": 64,
+    "concept_element_weight": "nL / L_positive_count - 1; STOP_if_any_zero_positive_support",
+    "concept_labeled_weight": 1,
+    "difference_from_CUB_stagea": "ResNet34_frozen_from_start_as_requested_for_AwA2",
+    "drop_last": true,
+    "epochs": 100,
+    "final_checkpoint_epoch": 100,
+    "frozen": [
+      "resnet34_including_fc_and_BN",
+      "dinov2",
+      "resnet50_knn"
+    ],
+    "implemented": false,
+    "intervention_permission": "TRAIN_L_only",
+    "lr": 0.01,
+    "momentum": 0.9,
+    "optimizer": "SGD",
+    "pseudo_feature": "frozen_ImageNet_ResNet50_fc1000_Resize256_CenterCrop224_ImageNetNormalize",
+    "pseudo_neighbors": 3,
+    "pseudo_normalization": "inverse_cosine_distance_plus_1e-6_normalized_weighted_sum_no_extra_division",
+    "scheduler": "ReduceLROnPlateau_factor0.1_patience10_last_TRAIN_batch_loss_only",
+    "seed": 0,
+    "spatial_unlabeled_weight": 0.1,
+    "test_access": false,
+    "trainable": [
+      "context",
+      "probability",
+      "spatial",
+      "head"
+    ],
+    "training_intervention_probability": 0.25,
+    "updates": "100 * floor(Ntrain / 64)",
+    "validation_access": false,
+    "weight_decay": 5e-06
+  }
+}

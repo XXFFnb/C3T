@@ -1,0 +1,79 @@
+For each FT seed, we take the highest-scoring non-true class or the three
+highest-scoring non-true classes from the saved B logits. Ties use class
+index order. These are two separate references for evaluating every
+method, including M. For a true class \(y\), rival \(r\) and concept \(k\),
+we use a triple only when both class-proxy states are reliable and opposite.
+A reliable state requires three finite, unanimous binary entries among the
+three authorized TRAIN-L contributors. All \(200\times112\) class--concept
+states met this rule. Every method within a seed uses identical triples.
+The construction uses validation task labels and the TRAIN-L proxies.
+
+For the linear task head, let \(v_k=W_{y,k}-W_{r,k}\),
+\(\Delta_k=e_k^+-e_k^-\), \(q_k=v_k^\top\Delta_k\), and
+\(t_k=a_{y,k}-a_{r,k}\in\{-1,1\}\). At fixed contexts, \(q_k\) is the
+derivative of the true-versus-rival margin with respect to the concept
+probability. Averaging over valid triples within each seed gives
+\begin{align*}
+R_{\rm sign}&=\operatorname{mean}\,\mathbf{1}\{t_k q_k>0\},\\
+R_{\rm align}&=\operatorname{mean}\,[t_k\cos(v_k,\Delta_k)].
+\end{align*}
+The denominator includes valid zero-norm triples with alignment set to
+zero. Strict violations use \(t_kq_k<0\), and nonagreement includes equality.
+All valid triples had nonzero norms and nonzero signed sensitivity on the
+three VAL masks. The norm here uses the full difference \(\Delta_k\).
+Table~\ref{tab:c3t-add-polarity} reports its average over valid triples and its
+separate average over all retained image--concept slots. The original
+training-time norm control uses a half-difference.
+
+On VAL1198 with fixed B Top-1 rivals, D versus B increases sign agreement
+by \(9.0390\pm0.0517\) pp and alignment by \(0.093825\pm0.001349\).
+With fixed B Top-3 rivals, the corresponding differences are
+\(8.1626\pm0.2128\) pp and \(0.07873\pm0.00248\).
+Table~\ref{tab:c3t-add-polarity-pairs} gives all four comparisons under both
+references. Both directional differences are positive for each seed on
+each mask. Positive rescaling of \(\Delta_k\) alone preserves both
+directional metrics. The head and contexts can co-adapt, so these endpoint
+comparisons do not identify separate causal contributions.
+
+\paragraph{Local regressions.}
+For the dagger bill-shape proxy (concept 0), D versus C loses 1.3217 pp
+in sign agreement on VAL1198 with B Top-3 rivals. M versus C loses
+0.3540 pp on the same 282--289 valid triples per seed. Among the 1,554
+ordered class pairs with support in all four seeds under this reference,
+141 have lower mean sign agreement for D versus C, and 29 have lower
+mean alignment. For \(y=25,r=24\), D versus C loses 25 pp in sign
+agreement, based on just four triples from one seed. Table~\ref{tab:c3t-add-subgroups}
+counts regressions in every prespecified comparison. These post-hoc
+groups did not determine concept selection. The companion tables include
+all groups and their support. Table~\ref{tab:c3t-add-training} gives the
+separate in-sample TRAIN-L600 control using its own same-seed B rivals.
+
+\input{c3t_additions/tables/polarity}
+
+\begin{figure*}[tp]
+\centering
+\includegraphics[width=.65\textwidth]{c3t_additions/figures/heldout_polarity_overview.pdf}
+\caption{Polarity and full context-difference norm on VAL1198. Columns use
+the fixed B Top-1 and Top-3 rivals. Lines connect methods within the same
+FT seed. Error bars show sample standard deviations.}
+\label{fig:c3t-add-overview}
+\end{figure*}
+
+\begin{figure*}[tp]
+\centering
+\includegraphics[width=.75\textwidth]{c3t_additions/figures/heldout_paired_changes.pdf}
+\caption{Within-seed changes in sign agreement and alignment on VAL1198.
+Each comparison uses the same image, rival and concept triples for the
+two methods. Points show the four FT seeds. Bars show their sample SD.}
+\label{fig:c3t-add-paired}
+\end{figure*}
+
+\begin{figure*}[tp]
+\centering
+\includegraphics[width=.91\textwidth]{c3t_additions/figures/heldout_geometry_distributions.pdf}
+\caption{Geometry on valid VAL1198 triples under fixed B Top-3 rivals.
+Each curve is the equal-weight mean of four within-seed empirical CDFs.
+The signed-sensitivity axis uses a symmetric log scale. Negative signed
+sensitivities and alignments are included.}
+\label{fig:c3t-add-geometry}
+\end{figure*}

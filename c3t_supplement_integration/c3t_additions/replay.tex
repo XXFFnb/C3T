@@ -1,0 +1,28 @@
+Historical GPU logits supply the fixed B rivals and the task results in
+Table~\ref{tab:c3t-add-task}. Polarity uses the common sealed CPU forward
+path, with native FP32 context endpoints cast separately to FP64 before
+subtraction. The intervention uses the native FP32 mixture and task head
+on CPU for both pre- and post-intervention predictions.
+
+For logits, the original replay tolerances are \(\mathrm{atol}=3\times10^{-4}\)
+and \(\mathrm{rtol}=10^{-5}\). For probabilities they are
+\(\mathrm{atol}=3\times10^{-6}\) and \(\mathrm{rtol}=0\).
+All 16 intervention endpoints exceeded both historical GPU tolerances.
+The largest absolute discrepancies were 0.01267815 for logits and
+0.00281769 for concept probabilities.
+Table~\ref{tab:c3t-add-replay} identifies all three changed argmax decisions,
+each in C. On VAL1198, C's pre-intervention accuracy averages 75.730\%
+on CPU and 75.7513\% in the historical GPU evaluation. Intervention gains
+use the former baseline.
+
+The intervention replay met both tolerances against the sealed polarity
+CPU outputs for all 16 endpoints and reproduced all their class decisions.
+The analytic fixed-rival margin shift
+\(\sum_{k\ {\rm selected}}(a_{y,k}-p_k)q_k\) differs from the native
+FP32 head's observed shift by at most \(1.1891\times10^{-5}\).
+The native head supplies the reported post-intervention decisions. For
+the archived fixed-Top-1 geometry available on GPU for B, C and D
+(12 endpoints), the largest absolute CPU--GPU difference in sign agreement
+was 0.00912 pp and in alignment was \(5.81\times10^{-7}\).
+
+\input{c3t_additions/tables/replay}

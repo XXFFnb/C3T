@@ -1,0 +1,20 @@
+% Data: cub_data_integrity/runs/audit_v1/duplicate_scan/duplicate_summary.csv, cub_data_integrity/runs/audit_v1/MANUAL_REVIEW_AUDIT.json
+\begin{table*}[tp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Pair & Candidates & Byte match & Pixel match & Identical & Same capture & Distinct & Uncertain \\
+\midrule
+TRAIN--TRAIN & 16 & 0 & 0 & 0 & 1 & 15 & 0 \\
+VAL--VAL & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+TEST--TEST & 32 & 0 & 0 & 3 & 1 & 28 & 0 \\
+TRAIN--VAL & 16 & 1 & 1 & 1 & 1 & 14 & 0 \\
+TRAIN--TEST & 43 & 0 & 0 & 1 & 1 & 40 & 1 \\
+VAL--TEST & 12 & 0 & 0 & 1 & 0 & 11 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{All split pairs in the CUB identity review. Byte and pixel matches can overlap with each other and the four mutually exclusive visual decisions in the last columns.}
+\label{tab:c3t-add-duplicates}
+\end{table*}

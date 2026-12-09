@@ -1,0 +1,14 @@
+{
+  "GPU_execution_by_Codex_authorized": false,
+  "approval_date": "2026-11-16",
+  "context": "Direct response to request to approve the reviewed 42-group/84-image exclusion proposal",
+  "excluded_list_sha256": "26c7d249d4f3f30afb368f33279e166b99fe532f8304c4976f4048364ff6258d",
+  "formal_training_ready": false,
+  "original_files_retained": true,
+  "original_v1_failure_retained": true,
+  "parent_protocol_sha256": "a39ee9bab106492d1b22bfe306b7e50cd418ab661c06aa515c0a6ca8d6b08aa0",
+  "proposal_seal_sha256": "58c8ad1a6886741b0bdde0d05840472a4b2174e49fc5079a8ce8577ac2163ba4",
+  "protocol_sha256": "fe83b704b61f4dfa36eb7acfa6ae2382d33cfd8b9d19a2b90f2fd3112a2df006",
+  "status": "USER_APPROVED_FIXED_84_IMAGE_EXCLUSION_AND_INDEPENDENT_V2",
+  "user_message": "继续"
+}

@@ -1,0 +1,203 @@
+{
+  "protocol": "multi-competitor-c3t-stagea0-ft0123-fixed-v1",
+  "approved_design": "MULTI_COMPETITOR_C3T_PREFLIGHT.md",
+  "stagea_seed": 0,
+  "finetune_seeds": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "independent_StageA_seeds": 1,
+  "arms": [
+    "M",
+    "S"
+  ],
+  "initialization": {
+    "checkpoint": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+    "checkpoint_sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+    "provenance": "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json",
+    "permission_reference": "clean_baseline/evidence/input_provenance.json",
+    "permission_reference_sha256": "084693d2cad05bff22fab5216ff4b732ce4cf0c846ec7ccee79d0108e768499a",
+    "reference_predictions": "clean_baseline/runs/stageb_seed0_selected_class_replay/C0_validation_epoch00.npz",
+    "expected_C0_overall": 0.7237061769616027
+  },
+  "original_repeat_run": "c3t_finetune_seeds/runs/stagea0_ft123",
+  "source_pins": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "concept_consistent_reweight/runs/seed0_fp32_audit_repair/F0/training_audit.json": "2c1ab582b6556fb33aea4d81059c1c38ad7a4dd3da19dce3014b3a190ba0c33c",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "clean_baseline/cub.py": "72cf9ab49cf1175d4fa8486ee55ef1d6323a877b5e32812efb3490305d674f44",
+    "data/cub_loader.py": "53d5d9245f580d10f1e89651c7f9727db14b1192fc8a8480af2fcae4895385f0",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358",
+    "rced/method.py": "11e8cf4e1a4f02b7832199a4270de63b6b7261e15db1b56564a4ed742d3e378d",
+    "dino_sscbe/method.py": "79cacffde0a402b31b45a0e76dd599fbbb07ca40c2998cad76524ddf827beba6",
+    "dino_sscbe/cache_features.py": "92c8ec38788ca7759c777023a039080e992b009a19166a111c3554794b8b2544",
+    "dino_sscbe/train.py": "eca0bfbb744f072a270b0ba8292a0e01967bd4811422a99ec1121b64cc846ebd",
+    "dino_sscbe/evaluate.py": "fd39d23877b427f78b447390eb33ec326a01603c3aeb0207e8de6e1fcc8c44ea",
+    "dino_sscbe/protocol.json": "90fdc9ef63f9271032022926b95186224a112d575c2451dcbd824d958470ce44",
+    "dino_sscbe/README_RUN_BY_OWNER.md": "cd6f13ac1ecc4639ee4a00bb4a0203f6b91f15e1c8d4e825fdc03ce5bb7cfda0",
+    "c3t/method.py": "dc2196159e2432f9445b0496e297f1ffe0c16debe5deaebcbccb5c79cf932d4a",
+    "c3t/train.py": "b228a392f7ae8f05220d5559c0722ab983e277ea43c0c1dff69c9430e166148f",
+    "c3t/evaluate.py": "442467c218af449c4c6a2ab7c1fd54d8b5fc6fb4bb85314fabefe0bd6647bde0",
+    "c3t/protocol.json": "e52c91de6a60a1c34e8d3241b6d332f1c1529c1e583e3d5a693f0998f6a3ac1f",
+    "c3t/README_RUN_BY_OWNER.md": "34283b3d8c0f4a7198d8f3743dc81f3025253d3d4ea05f6d489145245f26832f",
+    "c3t/PREFLIGHT_REVIEW.md": "c97ccf79354553c3b8b3a712fb4dc0fe6d711379edbe8b977f67fa571330a630",
+    "bp1_finetune_seeds/method.py": "a3269c42ad8053abea9c1de82f8cbf53160f0c0ef7e24c3f55b4024c8924283f",
+    "bp1_finetune_seeds/train.py": "dfc2173891275285e4c9d5e53df5edcdbf71a0a72316e673c9c15ee474612b4e",
+    "bp1_finetune_seeds/evaluate.py": "45491503bdea440f64848b6b17a03f0ae495ed32a7a0747a93ed5942cee3a8ee",
+    "bp1_finetune_seeds/protocol.json": "8cfd3fe6d65d4796ed6d1d1daca152b4e6925562d081bb260340a9107e44331f",
+    "c3t_finetune_seeds/method.py": "fb408f01e42ef59efe27eb63c08df626e24d8bba2049e171433fcd9737560882",
+    "c3t_finetune_seeds/train.py": "8034eb196f608266d6d742883276e49f6624ae67eb6fd81197b31dbe22bdf3c3",
+    "c3t_finetune_seeds/evaluate.py": "8a052196210203b3eac2b96df87e35f161cdafa3980503d0aaf454d0e871e199",
+    "c3t_finetune_seeds/summarize.py": "f51d3e40420f43a6066b4b6e2bb676548ae70ea343f1e1081165e855592cb856",
+    "c3t_finetune_seeds/protocol.json": "7c34a89f56de4ff37172efe2a3617f836041123ca3006e9e6b5350b1f1bac2c4",
+    "c3t_finetune_seeds/PREFLIGHT_REVIEW.md": "8d8464a7db02ea51bbae899c7f0d4f5a7d3a58cd8a6b3eef5921f22d0ef30abf",
+    "c3t_finetune_seeds/README_RUN_BY_OWNER.md": "44c10f139e6e882d84936cd0c441d823145f83fb9a6736aacdba06f9138156e0"
+  },
+  "original_D": {
+    "0": {
+      "path": "c3t/runs/seed0/D/model_epoch20.pt",
+      "sha256": "c5bb2f07f7671db8d0e3be875a19f7ff9b2efa05b6ff22b4cec52ad335e535b7",
+      "training_audit_sha256": "4bb2aa61541ef243e688153d168ac2c06c3cb465a36a3d2e1c73dd3bb33ded9f"
+    },
+    "1": {
+      "path": "c3t_finetune_seeds/runs/stagea0_ft123/finetune_seed1/D/model_epoch20.pt",
+      "sha256": "0a3c89f24d48d109468a84980ff9f1eb7375e07aabaa8eb394563e45476bcaeb",
+      "training_audit_sha256": "bb67bc0150a7d10003cff5d53141d0a791bf0ac0f8fc03c540a706b64626ac5e"
+    },
+    "2": {
+      "path": "c3t_finetune_seeds/runs/stagea0_ft123/finetune_seed2/D/model_epoch20.pt",
+      "sha256": "06f8bf61fd8568df65ae1aa99b3ea7dd9b4971243cf1b3ad2131ebf414cb571d",
+      "training_audit_sha256": "aa0377204d7314400250480d2af5e7b6cb58fb34df2a548ad5e8906f0c4e8817"
+    },
+    "3": {
+      "path": "c3t_finetune_seeds/runs/stagea0_ft123/finetune_seed3/D/model_epoch20.pt",
+      "sha256": "a7f885f5641145e42b9e9da1c89d35f8652c113c746e762f43434f2d2f132fb4",
+      "training_audit_sha256": "2e677fff0a66cd55bf1ad77671a26e9a0d53817b25f44f30ba5b55fb70f995e1"
+    }
+  },
+  "original_VAL_reference": {
+    "run": "c3t_finetune_seeds/runs/stagea0_ft123",
+    "report": "evaluation",
+    "artifact_sha256": {
+      "checkpoint_identities.json": "b568ea5594a17a7519b46211dd9283a6292bc2fc1f96c153fe366aba6a11bca6",
+      "historical_replay_audit.json": "05906d8160e2fc9165081c43809b38a9f3c07f038b8dd6ce97ee1a64ebbda249",
+      "context_scale_direction_comparisons.csv": "f016a8247febeeb1692395368836a2d96128a3900800ddd91ac5528e7e689e47",
+      "split_access_and_duplicate_sensitivity_audit.json": "a94d57f7f1b3daa3b6ce43a0abd50734ac36cd675ff90a653c49b97067ce825d",
+      "VAL_image_predictions.csv": "6ef478a6f9557bfdb9847a569becf208069016de6148db6915fb3c8af834439c",
+      "ClassLevel_all_112_concept_metrics.csv": "b89193ff068ad40be0eaedb2edaa96f9a4d50e2eba720541cdd67ca7a7d5db0f",
+      "VAL_predictions.npz": "cfb850a315cd8c8486088f527cad886055a32b402377b36efa1966bfe2e66607",
+      "paired_image_changes.csv": "565e68b5ff18feb96b188b3b5f12e5425632efd429e5453316710a5d38fc0a52",
+      "VAL_confusion_matrices.npz": "005c2fa476ef0a4b39f08d55db16065019e1e7ae45d11321acf42a68f68d5822",
+      "paired_deltas.csv": "6f7fc69b49a885b48d9438474d075148608c2e17841e36c05e6b47c22717e2f6",
+      "audit.json": "5feb45a7f96f3eb722070f5da0f433ee04497ad915f83a8f28bbe96d56dcc6bc",
+      "TRAIN_final_epoch_context_diagnostics.csv": "57f668adc4cb09c1fbacdf5e582e9285293083cc48a4e71d7b9ac2e35a40ffd8",
+      "VAL1197_duplicate_sensitivity.csv": "8c4ae71af5980ca49215d2f7a06f929178d6f9e7b6060c57ab93946e96a28729",
+      "all_200_class_deltas.csv": "2e16f8cef355f5f4e27d155f22505c09422c76cb1f58945c03bf9d8f88d24e54",
+      "all_200_class_metrics.csv": "18031bb40ee5d52a68bd935b5cc87a6bd2db57ec7ffbecf781a4b5cb78a65933",
+      "metrics.csv": "343783a95c9eacb45ca7898395e0d4392db0f98221dfd5034e3d960a7cad0c0d",
+      "VAL_context_direction_norm_summary.csv": "9eb77cb0b5c3cf8a9d9256c25a844c37a73af69babc696dd7dd659a093ee999b"
+    }
+  },
+  "M": "original_B_loss + 0.1*global_valid_Top3_triplet_mean_softplus",
+  "S": "original_B_loss + 0.1*global_valid_Top3_mass_times_first_legal_evidence",
+  "top_k": 3,
+  "extra_weight": 0.1,
+  "epochs": 20,
+  "steps_per_epoch": 75,
+  "total_updates": 1500,
+  "batch_size": 64,
+  "selector": "current primary native logits detached; distinct nontrue; descending score and ascending class ID ties",
+  "mask": "unchanged original C3T legal primary TRAIN-L / reliable opposite class state / valid target equals true-class state",
+  "normalization": "M: all valid (image,rival,concept) mean; S: same denominator and per-image-concept coefficient sum",
+  "empty": "connected Context zero; retain base losses; no fallback rival or pseudo labels",
+  "W_detached": true,
+  "additional_Top1_loss": false,
+  "norm_projection": false,
+  "gradient_rescaling": false,
+  "numerical_check": {
+    "probe_seed": 0,
+    "probe_epoch": 1,
+    "probe_L": 8,
+    "probe_U": 8,
+    "optimizer_updates": 0,
+    "k1_forward_atol": 0,
+    "k1_forward_rtol": 0,
+    "algebra_atol": 1e-10,
+    "algebra_rtol": 1e-10,
+    "fp32_gradient_atol": 0.000001,
+    "fp32_gradient_rtol": 0.00001,
+    "duplication_loss_atol": 1e-7,
+    "duplication_loss_rtol": 0.000001,
+    "no_finite_difference_or_tolerance_search": true,
+    "performance_metrics": false
+  },
+  "parameter_counts": {
+    "native": 7892233,
+    "adapter": 395264,
+    "student_trainable": 8287497,
+    "added": 0
+  },
+  "training": {
+    "native_lr": 0.00001,
+    "head_lr": 0.0001,
+    "adapter_lr": 0.0001,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "optimizer_eps": 1e-8,
+    "weight_decay": 0,
+    "teacher_KL_weight": 0.05,
+    "teacher_temperature": 1,
+    "legal_primary_BCE_weight": 0.1,
+    "physical_TRAIN": 4796,
+    "legal_L": 600,
+    "concept_GT_U_used": 0,
+    "AMP": false,
+    "gradient_clipping": false,
+    "BN_eval": true
+  },
+  "diagnostics": {
+    "common_C0_coordinate": "TRAIN-L600 final primary views only; fixed C0 head and rival; not generalization",
+    "per_rank_parameter_gradient_probe": "first batch each epoch; sum uses shared N3, not rank means",
+    "conflicts": "pairwise local evidence orientations plus actual parameter-rank VJPs; negative cosine is not proof of infeasibility",
+    "gradient_or_norm_diagnostics_do_not_change_loss": true
+  },
+  "evaluation": {
+    "all_eight_epoch20_before_any_final_collection": true,
+    "groups": [
+      "D",
+      "M",
+      "S"
+    ],
+    "VAL_images": 1198,
+    "fixed_epoch": 20,
+    "TEST_access": false,
+    "no_best_seed_or_epoch": true,
+    "original_D_retrained": false,
+    "new_DINO_forwards": 0
+  },
+  "decision": {
+    "comparisons": [
+      "M-D",
+      "M-S",
+      "S-D"
+    ],
+    "mean_Overall_delta_pp_over_D_and_S_must_be_positive": true,
+    "mean_Macro_F1_delta_pp_over_D_and_S_must_be_positive": true,
+    "sample_std_ddof": 1,
+    "no_TopK_weight_temperature_search_after_failure": true
+  },
+  "partial_runs": "preserve, no overwrite or implicit resume; no selection of favorable seeds"
+}

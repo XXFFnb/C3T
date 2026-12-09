@@ -1,0 +1,30 @@
+{
+  "data_PASS_sha256": "89f407a4237b2d7d2790aa3ec745c9e0e2a369cda1cd7f86b9257008ad1c6a5e",
+  "protocol_sha256": "fe83b704b61f4dfa36eb7acfa6ae2382d33cfd8b9d19a2b90f2fd3112a2df006",
+  "run_sha256": "46457b4d50ab03c49ade9ffe23374447a21742d2be7124ff71eec713a5d7a390",
+  "source": {
+    "awa2_c3t_generalization/APPROVAL_V2.json": "6d95ffa14e4e57a54f733c3324ce93649ea06e87e4b6939f5b55befcfc1b7ea6",
+    "awa2_c3t_generalization/STAGEA_IMPLEMENTATION_REVIEW.md": "2135ad0cb3ddbf3e41508fde1ae3d11257dcfc1297aa5b786d839045d0bd4773",
+    "awa2_c3t_generalization/common.py": "22de10d4f540dfbbd65b0fca73b1bc99fe9dd268055db2976e9813d756fc4968",
+    "awa2_c3t_generalization/labels.py": "88ad83f1e6672a94852e3aa4b368d696c8c19a3a9c7258b45a838b65e0d2ae9c",
+    "awa2_c3t_generalization/objective.py": "f73284c5fe956f90fb3b7400552e56b693fb98da549264a1215d1ec205eb0640",
+    "awa2_c3t_generalization/preflight.py": "1acd31a50536093660636002cf56dbad7f118b05be25f25b5c429349d00cf76b",
+    "awa2_c3t_generalization/prepare.py": "4c813d7d213fbc1b9a9e6079ebe584b65816ae518f09c48488d9739217db2eda",
+    "awa2_c3t_generalization/prepare_v2.py": "1908d5b0e7753c6c54b1d044e7deee1609a7306b5083ef3bbd6198bba1b5b24a",
+    "awa2_c3t_generalization/protocol.json": "a39ee9bab106492d1b22bfe306b7e50cd418ab661c06aa515c0a6ca8d6b08aa0",
+    "awa2_c3t_generalization/protocol_v2.json": "fe83b704b61f4dfa36eb7acfa6ae2382d33cfd8b9d19a2b90f2fd3112a2df006",
+    "awa2_c3t_generalization/stagea.py": "2b6cc39643d51a5b713bf3afa8d4bcc1b4b6bdb912ffe33ebc932a5a87a2604a",
+    "awa2_c3t_generalization/stagea_cpu.py": "a142a3eb3ae1d901b9015b1612b184559d5b325126750f35283e73003c806d9f",
+    "awa2_c3t_generalization/stagea_model.py": "1c5d5d92f4a1b145f6fad20263c5092998af676e19b3e00097a2a72a1d61039b",
+    "awa2_c3t_generalization/stagea_runtime.py": "07f8300c25afee51011cb80b21605292062debd8a1f2f235afbf28c2cfef1d48",
+    "c3t_fixed_tta/import_boundary.py": "99b55660b8083f685b834e2e0f85e37bbe8d8b1244b566f82afe8cec21763c1c",
+    "c3t_strong_teacher_kd/guard.py": "da07ff31ab5268514324b886dc6a3183456d9544c190ea59e8dbd8b8e3f7ac88",
+    "clean_baseline/construction.py": "e5fe30ce9fb73245b908c1bcc183a758729a33c5e6098350baaebf8bdbdc266c",
+    "clean_baseline/pretrained_verification.py": "f0136f779138b3b0ed423df11def84f2de5b7be1b4565ed4dc91562d50c7fc88",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "models/construction.py": "1e859fb5cf30221b1bace4bab91e238a30df77f6e987822247c01b906c376321",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411"
+  }
+}

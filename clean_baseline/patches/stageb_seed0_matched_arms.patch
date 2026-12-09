@@ -1,0 +1,618 @@
+--- /dev/null
++++ b/clean_baseline/stageb_sampling.py
+@@ -0,0 +1,50 @@
++"""Fixed Stage B sampling; no model, concept lookup or validation feedback."""
++
++import numpy as np
++import torch
++
++
++def build_schedule(labels, pairs, arm, seed=0):
++    labels=np.asarray(labels)
++    if arm not in ('C1','C2') or len(labels)!=4796:
++        raise ValueError('Stage B requires C1/C2 and the unchanged 4796 training rows')
++    selected=sorted({int(p[key]) for p in pairs for key in ('target','base')})
++    if len(pairs)!=5 or len(selected)!=10:
++        raise ValueError('The frozen seed0 protocol requires five distinct target/base pairs')
++    uniform_generator=torch.Generator().manual_seed(seed)
++    replay_generator=np.random.default_rng(seed)
++    pools={c:np.flatnonzero(labels==c) for c in selected}
++    if any(len(p)==0 for p in pools.values()):
++        raise ValueError('Empty replay class pool')
++    decks={c:replay_generator.permutation(pools[c]).tolist() for c in selected}
++    positions={c:0 for c in selected}; classes=[]; cursor=0
++    replay_counts={c:0 for c in selected}
++    schedule=np.empty((20,74,64),dtype=np.int64)
++    for epoch in range(20):
++        uniform=torch.randperm(len(labels),generator=uniform_generator).numpy()
++        width=64 if arm=='C1' else 48
++        schedule[epoch,:,:width]=uniform[:74*width].reshape(74,width)
++        if arm=='C2':
++            for step in range(74):
++                for slot in range(16):
++                    if cursor==len(classes):
++                        classes=replay_generator.permutation(selected).tolist();cursor=0
++                    class_id=classes[cursor];cursor+=1
++                    if positions[class_id]==len(decks[class_id]):
++                        decks[class_id]=replay_generator.permutation(pools[class_id]).tolist();positions[class_id]=0
++                    index=decks[class_id][positions[class_id]];positions[class_id]+=1
++                    schedule[epoch,step,48+slot]=index;replay_counts[class_id]+=1
++    assert schedule.shape==(20,74,64)
++    if arm=='C2':assert set(replay_counts.values())=={2368}
++    return schedule,dict(selected_classes=selected,replay_per_class=replay_counts,
++        uniform_exposures=94720 if arm=='C1' else 71040,replay_exposures=0 if arm=='C1' else 23680,
++        uniform_rule='new private torch seed0 randperm each epoch, first74*width; shared permutations across arms',
++        replay_rule='private NumPy seed0 generator: shuffled ten-class cycles carried across epochs; full within-class shuffled image decks')
++
++
++class EpochBatches:
++    def __init__(self,schedule):
++        self.schedule=schedule;self.epoch=0
++    def __iter__(self):
++        return iter(self.schedule[self.epoch].tolist())
++    def __len__(self):return 74
+--- /dev/null
++++ b/clean_baseline/stageb_analysis.py
+@@ -0,0 +1,104 @@
++"""Frozen train-L diagnostic concepts and full200-class prediction analysis."""
++
++from collections import Counter
++import numpy as np
++from sklearn.metrics import roc_auc_score
++
++
++def freeze_d(dataset,pairs):
++    result=[]
++    for pair in pairs:
++        t,b=pair['target'],pair['base']
++        rows={c:[i for i in dataset.labeled_global_indices if dataset.data[i]['class_label']==c] for c in (t,b)}
++        if not rows[t] or not rows[b]:raise ValueError('D diagnosis needs authorized L evidence for both classes')
++        means={c:np.asarray([dataset.data[i]['attribute_label'] for i in rows[c]],dtype=float).mean(0) for c in (t,b)}
++        difference=means[t]-means[b]
++        indices=np.flatnonzero(difference!=0)
++        result.append(dict(target=int(t),base=int(b),indices=indices.tolist(),
++            signs=np.sign(difference[indices]).astype(int).tolist(),target_L_global_indices=rows[t],base_L_global_indices=rows[b],
++            target_L_mean=means[t].tolist(),base_L_mean=means[b].tolist(),
++            rule='all112 concepts with nonzero target-L minus base-L prevalence; orientation follows sign; no rank/cap/validation input',
++            U_GT_used=False,validation_used=False))
++    return result
++
++
++def margins(logits,labels,other):
++    labels=np.asarray(labels,dtype=int);other=np.asarray(other,dtype=int)
++    true=logits[np.arange(len(labels)),labels]
++    competing=logits.copy();competing[np.arange(len(labels)),labels]=-np.inf
++    return true-logits[np.arange(len(labels)),other],true-competing.max(1)
++
++
++def numeric_mean(values):
++    values=[v for v in values if v is not None]
++    return float(np.mean(values)) if values else None
++
++
++def ratio(a,b):return float(a/b) if b else None
++
++
++def concept_counts(probability,truth):
++    positive=probability>.5;truth=truth>.5
++    tp=int((positive&truth).sum());fn=int((~positive&truth).sum())
++    fp=int((positive&~truth).sum());tn=int((~positive&~truth).sum())
++    return dict(accuracy=ratio(tp+tn,tp+fn+fp+tn),positive_recall=ratio(tp,tp+fn),
++        negative_recall=ratio(tn,tn+fp),fnr=ratio(fn,tp+fn),fpr=ratio(fp,fp+tn),
++        tp=tp,fn=fn,fp=fp,tn=tn)
++
++
++def analyze_pairs(logits,native,spatial,labels,concepts,image_ids,frozen):
++    prediction=logits.argmax(1);pairs=[];image_rows=[];concept_rows=[]
++    for pair_id,definition in enumerate(frozen):
++        t,b=definition['target'],definition['base'];idx=np.flatnonzero((labels==t)|(labels==b))
++        y=labels[idx];other=np.where(y==t,b,t)
++        selected_margin,full_margin=margins(logits[idx],y,other)
++        by_class={}
++        for class_id,name in ((t,'target'),(b,'base')):
++            mask=y==class_id;local=np.flatnonzero(mask);correct=int((prediction[idx[mask]]==class_id).sum())
++            wrong=Counter(int(c) for c in prediction[idx[mask]] if c!=class_id)
++            chosen_other=b if class_id==t else t
++            by_class[name]=dict(class_id=int(class_id),support=int(mask.sum()),correct=correct,accuracy=ratio(correct,int(mask.sum())),
++                wrong_to_selected_other=int(wrong.get(chosen_other,0)),other_competitor_counts={str(k):v for k,v in sorted(wrong.items()) if k!=chosen_other},
++                selected_pair_margin_mean=numeric_mean(selected_margin[mask]),true_vs_best199_margin_mean=numeric_mean(full_margin[mask]),
++                selected_margin_positive_but_multiclass_wrong=int(((selected_margin[mask]>0)&(prediction[idx[mask]]!=class_id)).sum()))
++            for j in local:
++                image_rows.append(dict(pair_id=pair_id,class_role=name,class_id=int(class_id),image_id=int(image_ids[idx[j]]),
++                    validation_global_index=int(idx[j]),prediction=int(prediction[idx[j]]),correct=int(prediction[idx[j]]==class_id),
++                    selected_pair_margin=float(selected_margin[j]),true_vs_best199_margin=float(full_margin[j])))
++        d=np.asarray(definition['indices'],dtype=int);sign=np.asarray(definition['signs'])
++        d_metrics={}
++        for route,probability in (('native',native),('spatial',spatial)):
++            prob=probability[idx][:,d];truth=concepts[idx][:,d]
++            aucs=[];separations=[]
++            for column,concept_id in enumerate(d):
++                actual_truth=truth[:,column];auc=float(roc_auc_score(actual_truth,prob[:,column])) if len(np.unique(actual_truth))==2 else None
++                oriented=prob[:,column] if sign[column]>0 else 1-prob[:,column]
++                separation=float(oriented[y==t].mean()-oriented[y==b].mean())
++                aucs.append(auc);separations.append(separation)
++                concept_rows.append(dict(pair_id=pair_id,route=route,concept_id=int(concept_id),sign=int(sign[column]),
++                    auc=auc,target_oriented_probability=float(oriented[y==t].mean()),base_oriented_probability=float(oriented[y==b].mean()),
++                    probability_separation=separation,**concept_counts(prob[:,column],actual_truth)))
++            d_metrics[route]=dict(**concept_counts(prob,truth),concept_macro_auc=numeric_mean(aucs),
++                signed_target_base_probability_separation=numeric_mean(separations),D_count=len(d),auc_valid_concepts=sum(v is not None for v in aucs))
++        pairs.append(dict(pair_id=pair_id,target=by_class['target'],base=by_class['base'],
++            pair_micro_accuracy=ratio(by_class['target']['correct']+by_class['base']['correct'],len(idx)),
++            pair_macro_accuracy=numeric_mean([by_class['target']['accuracy'],by_class['base']['accuracy']]),D=d_metrics))
++    aggregate={}
++    for role in ('target','base'):
++        correct=sum(p[role]['correct'] for p in pairs);support=sum(p[role]['support'] for p in pairs)
++        aggregate[role]=dict(correct=correct,support=support,micro_accuracy=ratio(correct,support),
++            class_macro_accuracy=numeric_mean([p[role]['accuracy'] for p in pairs]),
++            true_vs_best199_margin_pair_macro=numeric_mean([p[role]['true_vs_best199_margin_mean'] for p in pairs]),
++            selected_pair_margin_pair_macro=numeric_mean([p[role]['selected_pair_margin_mean'] for p in pairs]))
++    aggregate.update(pair_micro_accuracy=ratio(sum(p[r]['correct'] for p in pairs for r in ('target','base')),sum(p[r]['support'] for p in pairs for r in ('target','base'))),
++        pair_macro_accuracy=numeric_mean([p['pair_macro_accuracy'] for p in pairs]),target_to_selected_base_count=sum(p['target']['wrong_to_selected_other'] for p in pairs))
++    for route in ('native','spatial'):
++        aggregate[route+'_D']=dict(pair_macro_auc=numeric_mean([p['D'][route]['concept_macro_auc'] for p in pairs]),
++            pair_macro_probability_separation=numeric_mean([p['D'][route]['signed_target_base_probability_separation'] for p in pairs]),
++            pair_macro_positive_recall=numeric_mean([p['D'][route]['positive_recall'] for p in pairs]),
++            pair_macro_negative_recall=numeric_mean([p['D'][route]['negative_recall'] for p in pairs]))
++    return dict(pairs=pairs,aggregate=aggregate,definitions=dict(
++        top1='argmax over all200 classes; no pair classifier',pair_macro='mean5 of mean(target class accuracy, base class accuracy)',
++        D_auc='per-concept ROC AUC vs actual binary concept GT within pair, mean concepts then mean5 pairs; N/A if one-sided/no D',
++        separation='mean D signed target-oriented probability minus base-oriented probability; sign from train-L only',
++        full_margin='true class logit minus best of the other199 logits')),image_rows,concept_rows
+--- /dev/null
++++ b/clean_baseline/stageb_checks.py
+@@ -0,0 +1,65 @@
++"""Stage B CPU regression checks; no images, training or old receipt writes."""
++
++import unittest
++import numpy as np
++
++from clean_baseline.stageb_sampling import build_schedule
++from clean_baseline.stageb_analysis import freeze_d,margins,analyze_pairs
++
++
++class StageBChecks(unittest.TestCase):
++    def schedules(self):
++        labels=np.arange(4796)%200
++        pairs=[dict(target=i,base=i+5) for i in range(5)]
++        one,m1=build_schedule(labels,pairs,'C1');two,m2=build_schedule(labels,pairs,'C2')
++        return labels,pairs,one,two,m1,m2
++
++    def test_exact_budget(self):
++        _,_,a,b,m1,m2=self.schedules()
++        self.assertEqual(a.size,b.size);self.assertEqual(a.size,94720)
++        self.assertEqual(m2['uniform_exposures'],71040);self.assertEqual(m2['replay_exposures'],23680)
++
++    def test_common_natural_permutations(self):
++        _,_,a,b,_,_=self.schedules()
++        for epoch in range(20):
++            np.testing.assert_array_equal(a[epoch].ravel()[:3552],b[epoch,:,:48].ravel())
++            self.assertEqual(len(np.unique(a[epoch])),4736)
++            self.assertEqual(len(np.unique(b[epoch,:,:48])),3552)
++
++    def test_balanced_replay_membership(self):
++        labels,_,_,b,_,m=self.schedules()
++        classes,counts=np.unique(labels[b[:,:,48:]],return_counts=True)
++        np.testing.assert_array_equal(classes,np.arange(10));self.assertTrue((counts==2368).all())
++        self.assertEqual(set(m['replay_per_class'].values()),{2368})
++
++    def test_determinism(self):
++        labels,pairs,a,_,_,_=self.schedules()
++        np.testing.assert_array_equal(a,build_schedule(labels,pairs,'C1')[0])
++        self.assertFalse(np.array_equal(a,build_schedule(labels,pairs,'C1',seed=1)[0]))
++
++    def test_invalid_pool_protocol(self):
++        with self.assertRaises(ValueError):build_schedule(np.zeros(4796),[dict(target=i,base=i+5) for i in range(5)],'C2')
++        with self.assertRaises(ValueError):build_schedule(np.arange(4796)%200,[dict(target=1,base=2)]*5,'C2')
++
++    def test_D_only_L_poison(self):
++        class Data:pass
++        ds=Data();ds.labeled_global_indices=[0,2]
++        ds.data=[dict(class_label=c,attribute_label=a) for c,a in [(0,[1,0,1]),(0,[np.nan]*3),(1,[0,1,1]),(1,[np.nan]*3)]]
++        d=freeze_d(ds,[dict(target=0,base=1)])[0]
++        self.assertEqual(d['indices'],[0,1]);self.assertEqual(d['signs'],[1,-1])
++        self.assertFalse(d['U_GT_used']);self.assertFalse(d['validation_used'])
++
++    def test_true_multiclass_margin(self):
++        selected,full=margins(np.array([[2.,1.,3.]]),[0],[1])
++        self.assertEqual(selected[0],1);self.assertEqual(full[0],-1)
++
++    def test_pair_macro_and_D_AUC(self):
++        logits=np.array([[4.,0.,1.],[1.,0.,3.],[0.,4.,1.]])
++        prob=np.array([[.9,.1],[.8,.2],[.1,.9]]);y=np.array([0,0,1]);truth=np.array([[1,0],[1,0],[0,1]])
++        d=[dict(target=0,base=1,indices=[0,1],signs=[1,-1])]
++        result,images,rows=analyze_pairs(logits,prob,prob,y,truth,np.arange(3),d)
++        self.assertEqual(result['aggregate']['pair_micro_accuracy'],2/3)
++        self.assertEqual(result['aggregate']['pair_macro_accuracy'],.75)
++        self.assertEqual(result['aggregate']['native_D']['pair_macro_auc'],1.)
++        self.assertEqual(len(images),3);self.assertEqual(len(rows),4)
++        self.assertEqual(result['pairs'][0]['target']['other_competitor_counts'],{'2':1})
+--- /dev/null
++++ b/clean_baseline/stageb_seed0.py
+@@ -0,0 +1,387 @@
++"""Seed0 C1/C2 only; immutable C0, fixed protocol, train/validation only."""
++
++from collections import Counter
++import copy
++import csv
++from functools import partial
++import hashlib
++import json
++import os
++from pathlib import Path
++import sys
++import time
++import traceback
++import unittest
++from unittest.mock import patch
++
++import numpy as np
++import torch
++import pytorch_lightning as pl
++from torch.utils.data import DataLoader,Subset
++
++from clean_baseline import stagea_seed0 as stage
++from clean_baseline.cub import load_clean_train_validation,labeled_concept_imbalance
++from clean_baseline.run_context import IntegrationContext,array_digest
++from clean_baseline.verified_knn_cache import certified_cache_loader
++from clean_baseline.stagea_metrics import TaskCounts,ConceptCounts
++from clean_baseline.stageb_sampling import build_schedule,EpochBatches
++from clean_baseline.stageb_analysis import freeze_d,analyze_pairs
++from clean_baseline.stageb_checks import StageBChecks
++from clean_baseline.sscbm import CleanSSCBM,normalized_pseudo_concepts
++
++ROOT=Path(__file__).resolve().parents[1]
++OUT=ROOT/'clean_baseline/runs/stageb_seed0_selected_class_replay'
++PROV=ROOT/'SSCBM_CLEAN_STAGEB_SEED0_PROVENANCE.json'
++REPORT=ROOT/'SSCBM_CLEAN_STAGEB_SEED0_RESULTS.md'
++CURVES=ROOT/'SSCBM_CLEAN_STAGEB_SEED0_CURVES.csv'
++C0=ROOT/'clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt'
++C0_SHA='84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c'
++ORIGINAL_LOAD=torch.load
++
++
++class AccessAudit:
++    def __init__(self,context):self.context=context
++    def open_audit(self,event,args):
++        if event!='open' or not isinstance(args[0],(str,bytes,os.PathLike)):return
++        path=Path(os.fsdecode(args[0])).resolve();events=self.context.events
++        if path.name.lower()=='test.pkl':
++            events['test_access_attempts'].append(str(path));raise RuntimeError('STOP: test access')
++        if path.suffix in ('.pt','.ckpt','.pth') and path not in {C0,*stage.WEIGHTS.values()} and OUT not in path.parents:
++            events['historical_checkpoint_access_attempts'].append(str(path));raise RuntimeError('STOP: historical/unapproved checkpoint access')
++        mode,flags=args[1:3]
++        writing=(isinstance(mode,str) and any(c in mode for c in 'wa+')) or (isinstance(flags,int) and flags&(os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC))
++        if writing and path in self.context.protected_paths:
++            events['old_report_write_attempts'].append(str(path));raise RuntimeError('STOP: immutable old artifact write')
++        if path.name in ('train.pkl','val.pkl'):
++            key=str(path.relative_to(ROOT));events['dataset_open_events'][key]=events['dataset_open_events'].get(key,0)+1
++    def load(self,file,*args,**kwargs):
++        path=Path(file).resolve() if isinstance(file,(str,os.PathLike)) else None
++        if path not in {C0,*stage.WEIGHTS.values()}:
++            self.context.trace['historical_load_attempts'].append(str(file));raise RuntimeError('STOP: unapproved initialization')
++        if path==C0:assert stage.sha256(path)==C0_SHA
++        self.context.trace['torch_loads'].append(str(path));return ORIGINAL_LOAD(file,*args,**kwargs)
++    def forbidden_step(self,*args,**kwargs):
++        self.context.events['optimizer_step_calls']+=1;raise RuntimeError('STOP: optimizer.step before gates')
++
++
++def assert_equal_state(left,right):
++    assert set(left)==set(right),'Full model state keys differ'
++    for key in left:
++        a,b=left[key].detach().cpu(),right[key].detach().cpu()
++        assert a.dtype==b.dtype and a.shape==b.shape and torch.equal(a,b),f'Full state differs: {key}'
++    return len(left)
++
++
++def restored_model(context,config,imbalance,expected,device):
++    model=stage.fresh_model(context,config,imbalance,'cpu')
++    result=model.load_state_dict(expected,strict=True)
++    assert not result.missing_keys and not result.unexpected_keys
++    assert_equal_state(model.state_dict(),expected)
++    assert torch.equal(model.loss_concept_labeled.weight,torch.tensor(imbalance,dtype=model.loss_concept_labeled.weight.dtype))
++    return model.to(device)
++
++
++def optimizers(model):
++    configured=model.configure_optimizers();optimizer=configured['optimizer'];scheduler=configured['lr_scheduler']
++    assert type(optimizer) is torch.optim.SGD and len(optimizer.state)==0
++    assert (optimizer.defaults['lr'],optimizer.defaults['momentum'],optimizer.defaults['weight_decay'])==(.01,.9,5e-6)
++    assert type(scheduler) is torch.optim.lr_scheduler.ReduceLROnPlateau
++    assert configured['monitor']=='loss' and scheduler.last_epoch==0 and math_isinf(scheduler.best)
++    assert scheduler.factor==.1 and scheduler.patience==10
++    return optimizer,scheduler
++
++
++def math_isinf(value):return value==float('inf')
++
++
++def evaluation(model,loader,device,arm,epoch,domain,definitions):
++    model.eval();bn_before=stage.bn_state(model);task=TaskCounts();native=ConceptCounts();spatial=ConceptCounts()
++    values={key:[] for key in ('logits','native','spatial','labels','concepts','image_ids')};losses=Counter();n=0
++    with torch.no_grad():
++        for raw in loader:
++            x,y,c,l,nc,nw=stage.device_batch(raw,device)
++            p,_,q,logits=model(x)[:4]
++            assert all(torch.isfinite(v).all() for v in (p,q,logits))
++            task.update(logits,y);native.update(p,c);spatial.update(q,c)
++            losses['task_loss']+=float(model.loss_task(logits,y))*len(x)
++            losses['native_BCE_report_only']+=float(model.loss_concept_labeled(p,c))*len(x);n+=len(x)
++            batch_values=dict(logits=logits,native=p,spatial=q,labels=y,concepts=c)
++            for key,v in batch_values.items():values[key].append(v.detach().cpu().numpy())
++            indices=raw[6].numpy()
++            # IndexedDataset wraps either actual validation or a legal L Subset.
++            source=loader.dataset.source
++            ds=source.dataset if isinstance(source,Subset) else source
++            global_indices=np.asarray(source.indices)[indices] if isinstance(source,Subset) else indices
++            values['image_ids'].append(np.array([ds.data[int(i)]['id'] for i in global_indices]))
++    assert stage.bn_state(model)['hash']==bn_before['hash']
++    arrays={k:np.concatenate(v) for k,v in values.items()}
++    task_result,class_rows=task.result();native_result,native_rows=native.result();spatial_result,spatial_rows=spatial.result()
++    stage.append_csv(OUT/'class_accuracy.csv',[dict(arm=arm,epoch=epoch,domain=domain,**r) for r in class_rows])
++    stage.append_csv(OUT/'concept_metrics.csv',[dict(arm=arm,epoch=epoch,domain=domain,route=route,**r)
++        for route,rows in (('native',native_rows),('spatial',spatial_rows)) for r in rows])
++    result=dict(task=task_result,native=native_result,spatial=spatial_result,losses={k:v/n for k,v in losses.items()},images=n,BN_eval_hash=bn_before['hash'])
++    if domain=='validation':
++        pair_result,image_rows,d_rows=analyze_pairs(**arrays,frozen=definitions)
++        result['selected_pairs']=pair_result
++        stage.append_csv(OUT/'selected_image_metrics.csv',[dict(arm=arm,epoch=epoch,**r) for r in image_rows])
++        stage.append_csv(OUT/'D_concept_metrics.csv',[dict(arm=arm,epoch=epoch,**r) for r in d_rows])
++        np.savez_compressed(OUT/f'{arm}_validation_epoch{epoch:02d}.npz',**arrays)
++    return result,dict(classes=class_rows,concepts={'native':native_rows,'spatial':spatial_rows})
++
++
++def gates(context,models,expected,train,val,imbalance,schedules,device):
++    report=dict(status='RUNNING',optimizer_steps=0)
++    context.state['integration']=report
++    count=assert_equal_state(models['C1'].state_dict(),models['C2'].state_dict())
++    assert_equal_state(models['C1'].state_dict(),expected)
++    initial=stage.state_digest(expected);report['initial_full_state']=dict(tensors=count,hash=initial,BN_buffers_included=True)
++    from clean_baseline.integration_recovery import check_transforms
++    report['transforms']=check_transforms(train,val)
++    options={arm:optimizers(model) for arm,model in models.items()}
++    states={arm:stage.json_metadata(dict(optimizer=o.defaults,scheduler=s.state_dict())) for arm,(o,s) in options.items()}
++    assert states['C1']==states['C2'];report['fresh_optimizers_identical']=states
++    assert np.array_equal(train.dataset.labeled_global_indices,context.state['StageA_L_membership'])
++    assert np.array_equal(imbalance,context.state['StageA_BCE_weights'])
++    report['L_membership_and_BCE_weights_unchanged']=True
++    clone=copy.deepcopy(models['C1']);original_parameters=stage.state_digest(dict(clone.named_parameters()))
++    report['batch_probes']=[]
++    for arm in ('C1','C2'):
++        loader=DataLoader(stage.IndexedDataset(Subset(train.dataset,schedules[arm][0,0].tolist())),batch_size=64,num_workers=0)
++        raw=next(iter(loader));batch=stage.device_batch(raw,device);x,y,c,l,nc,nw=batch
++        assert not torch.count_nonzero(c[~l])
++        clone.train();clone.zero_grad(set_to_none=True)
++        rng=torch.get_rng_state();cuda_rng=torch.cuda.get_rng_state_all()
++        loss,pieces=clone._run_step(batch,0,train=True)
++        assert torch.isfinite(loss)
++        torch.testing.assert_close(loss.detach(),pieces['task_loss']+pieces['c_loss_labeled']+.1*pieces['c_loss_unlabeled'])
++        loss.backward();norm,groups=stage.finite_gradients(clone)
++        gradients={name:p.grad.detach().cpu().clone() for name,p in clone.named_parameters()}
++        mask=clone.effective_intervention_mask.clone();baseline=loss.detach().clone();baseline_outputs=tuple(v.clone() for v in clone.observed)
++        clone.zero_grad(set_to_none=True);del loss
++        torch.set_rng_state(rng);torch.cuda.set_rng_state_all(cuda_rng)
++        poisoned=list(batch);poisoned[2]=c.clone();poisoned[2][~l]=float('nan');poisoned[2].requires_grad_(True)
++        poison_loss,_=clone._run_step(tuple(poisoned),0,train=True)
++        torch.testing.assert_close(poison_loss.detach(),baseline)
++        for a,b in zip(baseline_outputs,clone.observed):torch.testing.assert_close(a,b)
++        torch.testing.assert_close(mask,clone.effective_intervention_mask)
++        input_grad,=torch.autograd.grad(poison_loss,poisoned[2],retain_graph=True)
++        # GT-L values are constants in actual training. Only the prohibited
++        # GT-U dependency is tested here; saturated BCE can have an infinite
++        # derivative w.r.t. a hypothetical learnable GT-L target, which is not
++        # a model parameter or an actual training gradient.
++        assert torch.isfinite(input_grad[~l]).all() and not torch.count_nonzero(input_grad[~l])
++        poison_loss.backward();stage.finite_gradients(clone)
++        max_diff=0.
++        for name,p in clone.named_parameters():
++            actual=p.grad.detach().cpu();torch.testing.assert_close(actual,gradients[name],rtol=1e-5,atol=1e-7)
++            max_diff=max(max_diff,float((actual-gradients[name]).abs().max()))
++        report['batch_probes'].append(dict(arm=arm,shapes=[list(v.shape) for v in batch],L=int(l.sum()),U=int((~l).sum()),
++            losses={k:float(pieces[k]) for k in ('task_loss','c_loss_labeled','c_loss_unlabeled','loss')},
++            full_gradient_norm=norm,gradient_groups=groups,U_GT_input_gradient_zero=True,
++            model_gradients_poison_invariant=True,max_abs_gradient_difference=max_diff,
++            U_interventions_zero=True,pseudo_numeric=clone.last_pseudo_numeric,call_path=clone.last_call_path))
++        del poison_loss,poisoned,input_grad,gradients,baseline_outputs
++    clone.eval();v=stage.device_batch(next(iter(val)),device);bn=stage.bn_state(clone)
++    with torch.no_grad():
++        a=clone(v[0]);b=clone(v[0],c=torch.full_like(v[2],float('nan')),y=(v[1]+1)%200,l=~v[3])
++    for av,bv in zip(a,b):torch.testing.assert_close(av,bv)
++    assert stage.bn_state(clone)['hash']==bn['hash']
++    assert stage.state_digest(dict(clone.named_parameters()))==original_parameters
++    report['validation_GT_independent_and_BN_unchanged']=True
++    report['probe_parameters_unchanged']=True
++    del clone;torch.cuda.empty_cache()
++    assert_equal_state(models['C1'].state_dict(),models['C2'].state_dict());assert_equal_state(models['C1'].state_dict(),expected)
++    report['before_first_optimizer_step_full_state_identical']=True
++    assert context.events['optimizer_step_calls']==0;report['status']='PASS'
++    stage.save_json(OUT/'integration_checks.json',report)
++    return options
++
++
++def train_arm(context,arm,model,optimizer,scheduler,schedule,train,val_loader,L_loader,definitions,device):
++    pl.seed_everything(0,workers=True)
++    batches=EpochBatches(schedule)
++    loader=DataLoader(stage.IndexedDataset(train.dataset),batch_sampler=batches,num_workers=4,
++        generator=torch.Generator().manual_seed(0))
++    arm_out=OUT/arm;arm_out.mkdir();counts=np.zeros(4796,dtype=np.int64);uniform_counts=counts.copy();replay_counts=counts.copy()
++    status=context.state['arms'][arm];status.update(status='TRAINING',initial_state_hash=stage.state_digest(model.state_dict()),
++        initial_BN=stage.bn_state(model),optimizer_initial=optimizer.defaults,scheduler_initial=scheduler.state_dict())
++    totals=Counter();native_eval=None
++    for epoch in range(1,21):
++        start=time.monotonic();batches.epoch=epoch-1;model.train();before=stage.bn_state(model)
++        losses=Counter();norms=[];epoch_L=epoch_U=0;task=TaskCounts();native=ConceptCounts();spatial=ConceptCounts()
++        lr=optimizer.param_groups[0]['lr']
++        for step,raw in enumerate(loader):
++            stage.assert_safe(context);x,y,c,l,nc,nw=batch=stage.device_batch(raw,device)
++            indices=raw[6].numpy();np.testing.assert_array_equal(indices,schedule[epoch-1,step])
++            assert np.array_equal(l.detach().cpu().numpy(),np.array([train.dataset.l_choice[int(i)] for i in indices]))
++            assert not torch.count_nonzero(c[~l]);optimizer.zero_grad(set_to_none=True)
++            loss,result=model._run_step(batch,step,train=True)
++            assert 'CleanSSCBM._run_step' in model.last_call_path and torch.isfinite(loss)
++            assert all(torch.isfinite(result[k]) for k in ('task_loss','c_loss_labeled','c_loss_unlabeled'))
++            loss.backward();norm,groups=stage.finite_gradients(model)
++            optimizer.step();status['optimizer_steps']+=1;status['training_exposures']+=64
++            assert all(torch.isfinite(p).all() for p in model.parameters())
++            np.add.at(counts,indices,1);width=64 if arm=='C1' else 48
++            np.add.at(uniform_counts,indices[:width],1);np.add.at(replay_counts,indices[width:],1)
++            nL,nU=int(l.sum()),int((~l).sum());epoch_L+=nL;epoch_U+=nU
++            totals.update(L=nL,U=nU,uniform_L=int(l[:width].sum()),uniform_U=int((~l[:width]).sum()),
++                replay_L=int(l[width:].sum()),replay_U=int((~l[width:]).sum()),duplicate_slots=64-len(np.unique(indices)))
++            for k in ('task_loss','c_loss_labeled','c_loss_unlabeled','loss'):losses[k]+=float(result[k])
++            p,q,logits=model.observed;task.update(logits,y);native.update(p[l],c[l]);spatial.update(q[l],c[l]);norms.append(norm)
++            last_loss=float(loss.detach())
++            stage.append_csv(arm_out/'batch_receipts.csv',[dict(arm=arm,epoch=epoch,step=step+1,global_step=status['optimizer_steps'],
++                L=nL,U=nU,uniform_width=width,replay_width=64-width,uniform_L=int(l[:width].sum()),replay_L=int(l[width:].sum()),
++                physical_indices=json.dumps(indices.tolist()),task_loss=float(result['task_loss']),native_L_loss=float(result['c_loss_labeled']),
++                spatial_U_loss=float(result['c_loss_unlabeled']),loss=last_loss,gradient_norm=norm,gradient_group_norms=json.dumps(groups),
++                U_intervention_slots=int(torch.count_nonzero(model.effective_intervention_mask[~l])),
++                clean_call_path=model.last_call_path,pseudo_numeric=json.dumps(model.last_pseudo_numeric))])
++            if (step+1)%20==0:print(f'{arm} epoch={epoch} step={step+1}/74 loss={last_loss:.6f}',flush=True)
++        assert step+1==74 and status['optimizer_steps']==74*epoch and status['training_exposures']==4736*epoch
++        after=stage.bn_state(model);assert all(after['counters'][k]-v==148 for k,v in before['counters'].items())
++        scheduler.step(last_loss)
++        validation,_=evaluation(model,val_loader,device,arm,epoch,'validation',definitions)
++        labeled,_=evaluation(model,L_loader,device,arm,epoch,'train_L_matched_eval',definitions)
++        online,classes=task.result();nmetrics,_=native.result();smetrics,_=spatial.result()
++        stage.append_csv(OUT/'class_accuracy.csv',[dict(arm=arm,epoch=epoch,domain='train_online',**r) for r in classes])
++        summary=dict(arm=arm,epoch=epoch,train_online=dict(task=online,native_L=nmetrics,spatial_L=smetrics,losses={k:v/74 for k,v in losses.items()}),
++            validation=validation,train_L_matched_eval=labeled,native_accuracy_gap=labeled['native']['accuracy']-validation['native']['accuracy'],
++            spatial_accuracy_gap=labeled['spatial']['accuracy']-validation['spatial']['accuracy'],L_exposures=epoch_L,U_exposures=epoch_U,
++            gradient_norm_mean=float(np.mean(norms)),gradient_norm_max=float(np.max(norms)),lr=lr,next_lr=optimizer.param_groups[0]['lr'],
++            scheduler_train_monitor=last_loss,BN_before=before,BN_after=after,elapsed_seconds=time.monotonic()-start)
++        stage.save_json(arm_out/f'epoch_{epoch:02d}.json',summary)
++        flat=dict(arm=arm,epoch=epoch,optimizer_steps=status['optimizer_steps'],training_exposures=status['training_exposures'],
++            L_exposures=epoch_L,U_exposures=epoch_U,lr=lr,next_lr=summary['next_lr'],gradient_norm_mean=summary['gradient_norm_mean'],
++            gradient_norm_max=summary['gradient_norm_max'],native_accuracy_gap=summary['native_accuracy_gap'],spatial_accuracy_gap=summary['spatial_accuracy_gap'])
++        for prefix,metrics in (('train',online),('validation',validation['task']),('native',validation['native']),('spatial',validation['spatial'])):
++            flat.update({prefix+'_'+k:v for k,v in metrics.items()})
++        flat.update({'train_'+k:v/74 for k,v in losses.items()})
++        flat.update(dict(target_micro_acc=validation['selected_pairs']['aggregate']['target']['micro_accuracy'],
++            base_micro_acc=validation['selected_pairs']['aggregate']['base']['micro_accuracy'],pair_macro_acc=validation['selected_pairs']['aggregate']['pair_macro_accuracy'],
++            T_to_B_count=validation['selected_pairs']['aggregate']['target_to_selected_base_count'],
++            native_D_pair_macro_AUC=validation['selected_pairs']['aggregate']['native_D']['pair_macro_auc'],
++            native_D_probability_separation=validation['selected_pairs']['aggregate']['native_D']['pair_macro_probability_separation'],
++            target_true_vs_best199_margin=validation['selected_pairs']['aggregate']['target']['true_vs_best199_margin_pair_macro']))
++        stage.append_csv(CURVES,[flat]);status.update(completed_epochs=epoch,last_epoch=summary)
++        np.savez_compressed(arm_out/'exposure_counts.npz',all=counts,uniform=uniform_counts,replay=replay_counts)
++        status['actual_exposures']=dict(totals);publish(context)
++        print(f'{arm} EPOCH_COMPLETE {epoch}/20 steps={status["optimizer_steps"]} val_acc={validation["task"]["overall_acc"]:.6f}',flush=True)
++    assert status['optimizer_steps']==1480 and counts.sum()==94720
++    assert all(stage.bn_state(model)['counters'][k]-v==2960 for k,v in status['initial_BN']['counters'].items())
++    checkpoint=arm_out/f'clean_sscbm_seed0_{arm}_final_epoch20.pt'
++    torch.save(dict(state_dict=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict(),
++        epoch=20,global_step=1480,initial_checkpoint_sha256=C0_SHA,protocol='clean-sscbm-stageb-seed0-v1',arm=arm),checkpoint)
++    status.update(status='COMPLETE',final_checkpoint=dict(path=str(checkpoint),sha256=stage.sha256(checkpoint)),
++        unique_physical_images=int((counts>0).sum()),repeat_exposures=int(counts.sum()-(counts>0).sum()),
++        per_image_exposure_min=int(counts.min()),per_image_exposure_max=int(counts.max()),final_BN=stage.bn_state(model))
++    return summary
++
++
++def publish(context):
++    context.state['access_audit']=context.events;context.state['torch_load_trace']=context.trace['torch_loads']
++    stage.save_json(PROV,context.state)
++
++
++def write_report(context):
++    state=context.state
++    lines=['# Clean SSCBM Stage B Seed0 Results','',f"状态：**{state['status']}**。",'',
++        '仅seed0 C1/C2；C0为固定Stage A epoch100。验证集不决定训练配置、selector、scheduler或checkpoint。','']
++    if 'error' in state:lines += [f"停止原因：{state['error']}",'','完整traceback见独立目录`failure_traceback.txt`。','']
++    lines += ['| arm | completed epochs | optimizer steps | exposures |','| --- | ---: | ---: | ---: |']
++    for arm,info in state['arms'].items():lines.append(f"| {arm} | {info['completed_epochs']} | {info['optimizer_steps']} | {info['training_exposures']} |")
++    lines += ['','详细逐轮、200类、D概念、selected image margins与confusion保存在`clean_baseline/runs/stageb_seed0_selected_class_replay/`；完整provenance和曲线见同名前缀JSON/CSV。','']
++    for arm,info in state['arms'].items():
++        if 'final_checkpoint' in info:lines += [f"{arm} checkpoint：`{info['final_checkpoint']['path']}`；SHA256 `{info['final_checkpoint']['sha256']}`。",'']
++    REPORT.write_text('\n'.join(lines))
++
++
++def main():
++    assert not (OUT/'execution_started.json').exists() and not any(p.exists() for p in (PROV,REPORT,CURVES)),'Refuse overwrite/resume'
++    context=IntegrationContext(OUT);context.state.update(status='PREPARING',protocol='clean-sscbm-stageb-seed0-v1',seed=0,
++        optimizer_steps=0,arms={arm:dict(status='NOT_STARTED',completed_epochs=0,optimizer_steps=0,training_exposures=0) for arm in ('C1','C2')})
++    stage.save_json(OUT/'execution_started.json',dict(seed=0,arms=['C1','C2']))
++    before=json.loads((OUT/'before_attempt.json').read_text())['sha256'];context.protected_paths.update(ROOT/name for name in before)
++    context.state['protected_old_hashes']=before;context.state['source_hashes']={str(p.relative_to(ROOT)):stage.sha256(p) for p in sorted((ROOT/'clean_baseline').glob('*.py'))}
++    audit=AccessAudit(context);sys.addaudithook(audit.open_audit)
++    with patch('torch.load',audit.load):
++        try:
++            assert stage.sha256(C0)==C0_SHA
++            baseline=json.loads((ROOT/'SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json').read_text())
++            assert baseline['status']=='COMPLETE' and baseline['optimizer_steps']==7400
++            for name,expected in baseline['source_hashes'].items():assert stage.sha256(ROOT/name)==expected,name
++            for name,expected in baseline['input_hashes'].items():assert stage.sha256(ROOT/name)==expected,name
++            context.state['input_hashes']=baseline['input_hashes'];context.state['pretrained_weights']=baseline['pretrained_weights']
++            context.sources.update(input_sha256={k:v for k,v in baseline['input_hashes'].items() if k.startswith('data/')})
++            context.state.update(StageA_L_membership=baseline['L_membership'],StageA_BCE_weights=baseline['BCE_element_weights'],
++                initial_checkpoint=dict(path=str(C0),sha256=C0_SHA),initialization='full model incl BN; optimizer/scheduler reset, no inherited Stage A optimization state')
++            historical=stage.inventory();torch.set_num_threads(4)
++            with (OUT/'checks/cpu_checks.log').open('w') as log:
++                result=unittest.TextTestRunner(stream=log,verbosity=2,failfast=True).run(unittest.defaultTestLoader.loadTestsFromTestCase(StageBChecks))
++            context.state['CPU_checks']=dict(pass_=result.wasSuccessful(),checks=result.testsRun,errors=len(result.errors),failures=len(result.failures))
++            assert result.wasSuccessful() and result.testsRun==8
++            assert torch.cuda.is_available();device='cuda:0';torch.backends.cudnn.benchmark=False;torch.backends.cudnn.deterministic=False
++            context.state['device']=torch.cuda.get_device_name(0);context.state['versions']=baseline['versions']
++            config=copy.deepcopy(baseline['config']);config['max_epochs']=20
++            context.state['config']=config;context.state['dataset_config']=baseline['dataset_config']
++            with patch.object(torch.optim.SGD,'step',audit.forbidden_step),patch.object(torch.optim.Adam,'step',audit.forbidden_step),patch.object(torch.optim.Optimizer,'step',audit.forbidden_step):
++                cached=certified_cache_loader(context,ROOT,stage.WEIGHTS)
++                with patch.object(stage.legacy.CUBDataset,'nearest_neighbors_resnet',cached):
++                    train,val,imbalance,_=load_clean_train_validation(baseline['dataset_config'],labeled_ratio=.1,seed=0)
++                pairs=copy.deepcopy(baseline['overlap_diagnosis']['pairs'])
++                assert [(p['target'],p['base']) for p in pairs]==[(117,84),(102,101),(120,126),(173,42),(38,154)]
++                definitions=freeze_d(train.dataset,pairs);stage.save_json(OUT/'frozen_D_train_L_only.json',definitions)
++                schedules={};sampler_protocol={}
++                labels=[row['class_label'] for row in train.dataset.data]
++                for arm in ('C1','C2'):schedules[arm],sampler_protocol[arm]=build_schedule(labels,pairs,arm)
++                np.savez_compressed(OUT/'frozen_sampling_schedules.npz',**schedules)
++                context.state['frozen_D']=definitions;context.state['frozen_pairs']=pairs
++                context.state['sampler_protocol']=sampler_protocol
++                context.state['sampling_schedule_hashes']={arm:array_digest(schedule) for arm,schedule in schedules.items()}
++                context.state['protocol_frozen_before_validation_analysis']=True
++                checkpoint=torch.load(C0,map_location='cpu',weights_only=True)
++                assert checkpoint['epoch']==100 and checkpoint['global_step']==7400
++                expected=checkpoint['state_dict'];del checkpoint
++                models={arm:restored_model(context,config,imbalance,expected,device) for arm in ('C1','C2')}
++                options=gates(context,models,expected,train,val,imbalance,schedules,device)
++                eval_val=DataLoader(stage.IndexedDataset(val.dataset),batch_size=64,shuffle=False,num_workers=4)
++                eval_train=copy.copy(train.dataset);eval_train.transform=val.dataset.transform
++                eval_L=DataLoader(stage.IndexedDataset(Subset(eval_train,train.dataset.labeled_global_indices)),batch_size=64,shuffle=False,num_workers=4)
++                c0_validation,c0_rows=evaluation(models['C1'],eval_val,device,'C0',0,'validation',definitions)
++                c0_L,_=evaluation(models['C1'],eval_L,device,'C0',0,'train_L_matched_eval',definitions)
++                with (ROOT/'clean_baseline/runs/stagea_seed0_numeric_repair/class_accuracy.csv').open(newline='') as stream:
++                    old=[r for r in csv.DictReader(stream) if r['epoch']=='100' and r['domain']=='validation']
++                assert len(old)==200
++                for oldrow,new in zip(old,c0_rows['classes']):
++                    assert int(oldrow['class_id'])==new['class_id'] and int(oldrow['support'])==new['support'] and int(oldrow['correct'])==new['correct']
++                with (ROOT/'clean_baseline/runs/stagea_seed0_numeric_repair/concept_metrics.csv').open(newline='') as stream:
++                    old_concept=[r for r in csv.DictReader(stream) if r['epoch']=='100' and r['domain']=='validation']
++                for row in old_concept:
++                    new=c0_rows['concepts'][row['route']][int(row['concept_id'])]
++                    assert all(int(row[key])==new[key] for key in ('tp','fn','fp','tn'))
++                context.state['C0']=dict(validation=c0_validation,train_L_matched_eval=c0_L,
++                    native_accuracy_gap=c0_L['native']['accuracy']-c0_validation['native']['accuracy'],
++                    spatial_accuracy_gap=c0_L['spatial']['accuracy']-c0_validation['spatial']['accuracy'],
++                    StageA_class_and_concept_receipts_exactly_reproduced=True)
++                stage.save_json(OUT/'C0_baseline_read_only.json',context.state['C0'])
++                assert_equal_state(models['C1'].state_dict(),models['C2'].state_dict());assert_equal_state(models['C1'].state_dict(),expected)
++                context.state['gates_PASS_before_first_optimizer_step']=True
++            context.state['status']='TRAINING';publish(context);write_report(context)
++            for arm in ('C1','C2'):
++                assert_equal_state(models[arm].state_dict(),expected)
++                assert len(options[arm][0].state)==0
++                context.state['current_arm']=arm
++                train_arm(context,arm,models[arm],*options[arm],schedules[arm],train,eval_val,eval_L,definitions,device)
++                publish(context);write_report(context)
++            assert stage.inventory()==historical
++            for name,expected_hash in before.items():assert stage.sha256(ROOT/name)==expected_hash,name
++            for name,expected_hash in context.state['input_hashes'].items():assert stage.sha256(ROOT/name)==expected_hash,name
++            for name,expected_hash in context.state['source_hashes'].items():assert stage.sha256(ROOT/name)==expected_hash,name
++            context.state.update(status='COMPLETE',historical_and_inputs_unchanged=True,total_optimizer_steps=2960,total_training_exposures=189440)
++        except BaseException as error:
++            context.state.update(status='STOPPED',error=f'{type(error).__name__}: {error}')
++            (OUT/'failure_traceback.txt').write_text(traceback.format_exc());raise
++        finally:
++            if not CURVES.exists():CURVES.write_text('arm,epoch,optimizer_steps,training_exposures\n')
++            publish(context);write_report(context)
++
++
++if __name__=='__main__':main()

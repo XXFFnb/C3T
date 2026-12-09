@@ -1,0 +1,6 @@
+method,status,overall_acc,macro_f1,balanced_acc,worst_class_acc,selected_target_acc,selected_base_acc,target_to_base_rate,overall_concept_acc
+SSCBM baseline,done,57.8,57.23,57.99,0.0,19.29,82.91,48.57,89.72
+Reweighting,done,67.31,67.23,67.42,3.33,58.57,70.94,15.71,89.6
+Class-balanced loss,done,67.31,67.23,67.42,3.33,58.57,70.94,15.71,89.6
+D-CGFS target-push v5 topk=500 target_w=0.3,done,67.17,67.24,67.27,13.33,55.71,68.38,10.0,89.62
+D-CGFS target-push v7 multi-hard top3,done,67.21,67.34,67.36,10.0,53.57,68.38,12.14,89.55

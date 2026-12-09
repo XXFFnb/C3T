@@ -1,0 +1,149 @@
+{
+  "protocol": "pce-p1-final-test-seed0-fixed-v1",
+  "candidate": "P1",
+  "models": [
+    "F0",
+    "B",
+    "P1"
+  ],
+  "seed": 0,
+  "epoch": 20,
+  "optimizer_updates": 1500,
+  "selection_frozen_before_this_TEST_run": true,
+  "P2_excluded": true,
+  "no_training_or_search": true,
+  "PCE_run": "pce_sscbm/runs/seed0",
+  "B_run": "dino_sscbe/runs/seed0",
+  "output": "pce_sscbm_final_test/runs/seed0_test_once",
+  "checkpoints": {
+    "F0": {
+      "path": "concept_consistent_reweight/runs/seed0_fp32_audit_repair/F0/model_epoch20.pt",
+      "sha256": "95309d2eb33c14fa973184881f83c81f542aa96b5015e538e31a53b1f9b9b1d5",
+      "strict": true
+    },
+    "B": {
+      "path": "dino_sscbe/runs/seed0/B/model_epoch20.pt",
+      "sha256": "39600ff064b927fce36dfdbac6cdbd7327794b8c584d8d31c50a072fa2062eb7",
+      "strict": true
+    },
+    "P1": {
+      "path": "pce_sscbm/runs/seed0/P1/model_epoch20.pt",
+      "sha256": "2ac7b4de8196dfe43c06cf5ba54f390f77917971b21f08c85fb3dd9f8882bf55",
+      "strict": true
+    }
+  },
+  "C0": {
+    "path": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+    "sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+    "strict": true
+  },
+  "model_protocols": {
+    "F0": "concept-consistent-reweight-cub-fixed-v1",
+    "B": "dino-sscbe-cub-seed0-fixed-v1",
+    "P1": "pce-sscbm-cub-seed0-fixed-v1"
+  },
+  "P1_training_audit_sha256": "a5cc708a368821e1be59a0879a4d0d32a581b2c45dfab20493f1f664fa2d3215",
+  "P1_state_sha256": "1a8a8880a759b199e1d289a2184959d77293d5542731094ed6924237f322ac09",
+  "PCE_eval_audit_sha256": "337ebddb430d36fb6c91f8e018f27b314b3737bd7bb35aab84d8fa46ff76e131",
+  "PCE_FINAL_EVALUATION_COMPLETE_sha256": "feb037eef7953a2b7c39497e59757fcc107eee6048ac51167021afb3d1b8e7df",
+  "source_pins": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "concept_consistent_reweight/runs/seed0_fp32_audit_repair/F0/training_audit.json": "2c1ab582b6556fb33aea4d81059c1c38ad7a4dd3da19dce3014b3a190ba0c33c",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "clean_baseline/cub.py": "72cf9ab49cf1175d4fa8486ee55ef1d6323a877b5e32812efb3490305d674f44",
+    "data/cub_loader.py": "53d5d9245f580d10f1e89651c7f9727db14b1192fc8a8480af2fcae4895385f0",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358",
+    "rced/method.py": "11e8cf4e1a4f02b7832199a4270de63b6b7261e15db1b56564a4ed742d3e378d",
+    "dino_sscbe/method.py": "79cacffde0a402b31b45a0e76dd599fbbb07ca40c2998cad76524ddf827beba6",
+    "dino_sscbe/cache_features.py": "92c8ec38788ca7759c777023a039080e992b009a19166a111c3554794b8b2544",
+    "dino_sscbe/train.py": "eca0bfbb744f072a270b0ba8292a0e01967bd4811422a99ec1121b64cc846ebd",
+    "dino_sscbe/evaluate.py": "fd39d23877b427f78b447390eb33ec326a01603c3aeb0207e8de6e1fcc8c44ea",
+    "dino_sscbe/protocol.json": "90fdc9ef63f9271032022926b95186224a112d575c2451dcbd824d958470ce44",
+    "dino_sscbe/README_RUN_BY_OWNER.md": "cd6f13ac1ecc4639ee4a00bb4a0203f6b91f15e1c8d4e825fdc03ce5bb7cfda0",
+    "dino_sscbe/runs/seed0/B/training_audit.json": "1fcd5c63c9c8a8a17446f83d1b8b1c621dee74e28ab4815d8f7be196694af6d0",
+    "pce_sscbm/method.py": "097f90fa9f53384e84a5cf6ff8be93097c70bfe7ec77fe03c66c4b2e56834cba",
+    "pce_sscbm/cache_features.py": "9ec0f86beda266179fa5e32b829ced4dc4ad5ddccec1f45f56bc6f942606e95e",
+    "pce_sscbm/train.py": "645f7fead40ea6451907ddf4ebc0b698d63a518ab05f387288f3089c2a0d8381",
+    "pce_sscbm/evaluate.py": "b7ce5ff627d1fa35ecd0ab5beaaf3004e7fe27773b4e35d9f24e7199a73f2ba5",
+    "pce_sscbm/protocol.json": "b6fe7ac0b5d348a9f3d0c295243b9a1b42c40519b6dfe1564405b4ffcc432bee",
+    "pce_sscbm/README_RUN_BY_OWNER.md": "96b27b216bd1ac7d570f92c8bfde7d7ceb2be5e1e280975ff9faa291b4204b81"
+  },
+  "metadata_pins": {
+    "pce_sscbm/runs/seed0/RUN.json": "9c8b098297dfb53d5b6b209f33722ddd2fe04005e6b1fe047a3eccbf853d3c53",
+    "pce_sscbm/runs/seed0/resolved_protocol.json": "edb7cb3b2871ea05f14835e1e9a55ba888c5ec88c15f43cec02d2352e4e2e7c1",
+    "pce_sscbm/runs/seed0/ALL_TRAINING_COMPLETE.json": "b2a2af00500335d3901d50c11dc7781db3996b3c6f19245a0d727f218a35d9ab",
+    "pce_sscbm/runs/seed0/concept_order.json": "cc958839cf3e9c74d83a0995f755786b59dd1499beb05aab0eadb1ee1fd4dd82",
+    "pce_sscbm/runs/seed0/student_environment.json": "a37640f50255c3424a37549b3a7c8e45bc6addf5c490f22cefc6f8f34a45ded4",
+    "pce_sscbm/runs/seed0/TRAIN_manifest.csv": "aa54d65d439f709efdc719b591fbd2eec4ba0205e54596871156c5cc1f5e06bd",
+    "pce_sscbm/runs/seed0/P1/training_audit.json": "a5cc708a368821e1be59a0879a4d0d32a581b2c45dfab20493f1f664fa2d3215",
+    "pce_sscbm/runs/seed0/P1/fixed_TRAIN_attention_audit.json": "22fff199004f1a2b3c5234090f971b2aab91685c43d2f1b2d3dcfa1c7604e0f7"
+  },
+  "train_manifest": "pce_sscbm/runs/seed0/TRAIN_manifest.csv",
+  "train_manifest_sha256": "aa54d65d439f709efdc719b591fbd2eec4ba0205e54596871156c5cc1f5e06bd",
+  "VAL_identity_csv": "pce_sscbm/runs/seed0/evaluation/VAL_image_predictions.csv",
+  "VAL_identity_csv_sha256": "cd71ffae2d416b12a1e06fd06acde7228c062c3ee4f69fd6cfc9f6453368aa8e",
+  "VAL_identity_npz": "dino_sscbe/runs/seed0/evaluation/VAL_DINO_features.npz",
+  "VAL_identity_npz_sha256": "5880a7c9391277eca11c882b5d94191b7c4ed4a627223e220ac361670929cdc1",
+  "TEST_pickle": "data/CUB_200_2011/class_attr_data_10/test.pkl",
+  "TEST_pickle_preopened_by_assistant": false,
+  "TEST_pickle_expected_sha256": null,
+  "TEST_membership": "exact official train_test_split.txt split==0; ID/path/task-label verified against official registries at owner run",
+  "official_registry_paths": [
+    "data/CUB_200_2011/train_test_split.txt",
+    "data/CUB_200_2011/images.txt",
+    "data/CUB_200_2011/image_class_labels.txt"
+  ],
+  "inference": {
+    "batch_size": 64,
+    "num_workers": 0,
+    "shuffle": false,
+    "AMP": false,
+    "student": "original_F0_CenterCrop299_ToTensor_Normalize_mean0.5_std2",
+    "dino": "same_RGB_CenterCrop299_then_Resize224_BICUBIC_ImageNetNormalize",
+    "P1_local_scale": 0.1,
+    "P1_pool": "mean_actual_final_x_norm_patchtokens256x768",
+    "head": "native112x32_flat3584_original200_class_c2y",
+    "concept_threshold": 0.5,
+    "GT_in_model_inputs": false,
+    "no_TEST_feature_cache": true
+  },
+  "duplicate_policy": {
+    "primary": "all original TEST records",
+    "sensitivity_1": "exclude TEST bytes matching any TRAIN or VAL image",
+    "sensitivity_2": "also keep only first original-order TEST record for each byte SHA",
+    "selection_uses_predictions": false,
+    "near_duplicates_checked": false
+  },
+  "decision": {
+    "P1_Overall_and_task_Macro_F1_must_exceed_B_and_F0": true,
+    "no_new_model_selection": true,
+    "no_followup_on_TEST": true,
+    "descriptive_single_seed_only": true
+  },
+  "historical_TEST_exposure": {
+    "project_exposure_confirmed": true,
+    "current_F0_B_P1_TEST_selection_evidence": "not found in reviewed current sources/receipts; unlogged manual choices cannot be excluded",
+    "pristine_independent_TEST_claim_allowed": false,
+    "reporting_scope": "fixed-checkpoint TEST re-evaluation with disclosed historical project TEST exposure",
+    "direct_evidence": [
+      "step4_final_evaluation.py:get_test_loader:131-136",
+      "data/cub_loader.py:generate_data:test_data_path/test_dl",
+      "final_evaluation_results/phase3a1_cub_seed0_generic_mix/evaluation_metadata.json"
+    ],
+    "no_laundering_of_historical_exposure": true
+  },
+  "packaging": {
+    "archive": "PCE_P1_FINAL_TEST_RESULTS.zip",
+    "include_full_predictions_and_audits": true,
+    "exclude_weights_images_feature_caches": true
+  }
+}

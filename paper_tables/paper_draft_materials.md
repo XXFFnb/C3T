@@ -42,6 +42,8 @@ paper_tables/cub_seed_sweep_summary.csv
 paper_tables/7pt_seed_sweep_summary.csv
 paper_tables/7pt_labeled_ratio_sweep.csv
 paper_tables/cub_main_explainability.csv
+paper_tables/seed_statistics_with_ci.csv
+paper_figures/
 ```
 
 ## 1. 项目整体目标
@@ -82,7 +84,7 @@ SSCBM 通过少量有概念标注数据和大量弱标注数据学习概念瓶�
 2. 弱势类与强势类共享相似外观，容易被强势类吸收。
 3. 目标类关键概念区域定位不稳定。
 4. 普通重采样和重加权只改变样本出现频率或损失权重，不能生成新的判别概念组合。
-5. 图像空间复制粘贴可能产生边缘伪影、尺度错位和背景割裂，不适合细粒度语义增强。
+5. 图像空间复制粘贴或反推生成图像容易引入边缘伪影、尺度错位和背景割裂；D-CGFS 因此不把真实图像生成作为目标。
 
 因此，项目尝试利用 SSCBM 自身的概念结构进行更有语义指向的数据增强。
 
@@ -255,7 +257,7 @@ step2_synthesize_data.py
 generated_data/*_target_score_w015/
   metadata.csv
   feat_*.pt
-  synthesized_images/
+  synthesized_images/   # diagnostic pixel proxies only, not training samples
   candidate_filter_diagnostics.csv
   pair_filter_summary.csv
 ```
@@ -333,7 +335,7 @@ base_preservation_weight = 0.15
 
 ### 5.4 与生成模型不同
 
-D-CGFS 不依赖 GAN 或 diffusion 生成整张图像，而是在 SSCBM 已学习到的概念特征空间中进行局部语义合成，因此更轻量，也更贴合 SSCBM 的内部决策机制。
+D-CGFS 不依赖 GAN、diffusion 或 feature inversion 生成整张图像，而是在 SSCBM 已学习到的概念特征空间中进行局部语义合成，因此更轻量，也更贴合 SSCBM 的内部决策机制。训练中真正使用的是保存为 `.pt` 的合成特征；`synthesized_images/` 只用于检查 pair、mask 和融合区域，不能写成 photorealistic synthetic images。
 
 ### 5.5 与 feature refinement 等历史分支不同
 
@@ -398,22 +400,19 @@ checkpoints/7pt_dcgfs_target_score_w015.pt
 
 ### 6.3 随机种子
 
-当前实验统一使用：
+论文强基线结论以 5-seed 对比为准：
 
 ```text
-seed = 42
+paper_tables/reweight_dcgfs_seed_detail.csv
+paper_tables/reweight_dcgfs_seed_summary.csv
+paper_tables/reweight_dcgfs_seed_delta_summary.csv
+paper_tables/reweight_dcgfs_paper_tables.md
+paper_tables/reweight_dcgfs_main_table.tex
 ```
 
-主表仍以 seed=42 作为可复现实验结果。同时，为验证结论稳定性，已额外完成 CUB 与 7-point 的 3-seed 汇总：
+主文建议报告 CUB、AwA2、PBC 三个数据集上的 `Reweighting` vs `D-CGFS` 五随机种子结果。7pt 放入附录或 limitation：D-CGFS 在 7pt 上提升 overall/target accuracy，但降低 Macro-F1、Balanced Acc 和 worst-class accuracy，不能作为“全面超过强基线”的证据。
 
-```text
-paper_tables/cub_seed_sweep_detail.csv
-paper_tables/cub_seed_sweep_summary.csv
-paper_tables/7pt_seed_sweep_detail.csv
-paper_tables/7pt_seed_sweep_summary.csv
-```
-
-写作时建议同时报告主表和多 seed 补充表。多 seed 结果说明 D-CGFS 的整体趋势存在，但不同 seed 下弱势类选择、baseline 强度和尾部类别表现会有波动。
+较早的 `seed_statistics_with_ci.csv`、`cub_seed_sweep_summary.csv` 和 `7pt_seed_sweep_summary.csv` 可作为 SSCBM baseline vs D-CGFS 的补充稳定性材料，但不应替代当前强基线表。
 
 ### 6.4 评价指标
 
@@ -432,123 +431,108 @@ paper_tables/7pt_seed_sweep_summary.csv
 
 ## 7. 主实验结果
 
-最新跨数据集结果来自：
+最新跨数据集强基线结果来自：
 
 ```text
-paper_tables/multi_dataset_results.csv
+paper_tables/reweight_dcgfs_paper_tables.md
+paper_tables/reweight_dcgfs_main_table.tex
 ```
 
-### 7.1 四数据集主表
+`multi_dataset_results.csv` 是 SSCBM baseline vs D-CGFS 的单次主实验结果，只能作为补充背景；论文主结论应优先使用 5-seed `Reweighting` vs `D-CGFS`。
 
-| 数据集 | 方法 | 整体任务准确率 | Macro-F1 | Balanced Acc | 最差类别准确率 | 自动弱势目标类准确率 | 自动基座类准确率 | 目标错分为基座比例 | 整体概念准确率 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| CUB | SSCBM | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
-| CUB | D-CGFS | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
-| AwA2 | SSCBM | 89.39 | 86.02 | 85.60 | 45.45 | 55.65 | 81.44 | 17.74 | 96.48 |
-| AwA2 | D-CGFS | 90.01 | 86.59 | 86.46 | 29.41 | 55.65 | 85.57 | 19.35 | 96.15 |
-| PBC | SSCBM | 99.65 | 99.50 | 99.50 | 97.82 | 99.65 | 99.49 | 0.29 | 94.14 |
-| PBC | D-CGFS | 99.65 | 99.53 | 99.57 | 98.37 | 99.65 | 99.49 | 0.23 | 93.30 |
-| 7pt | SSCBM | 61.27 | 46.39 | 47.53 | 22.00 | 61.27 | 61.11 | 23.54 | 69.81 |
-| 7pt | D-CGFS | 66.84 | 51.77 | 50.68 | 22.22 | 66.84 | 67.20 | 20.76 | 71.38 |
+### 7.1 强基线主表：Reweighting vs D-CGFS, 5 seeds
+
+主文推荐使用 CUB、AwA2、PBC 三个数据集。数值为 mean ± std，单位为百分点；Δ 表示 D-CGFS 减 Reweighting。
+
+| Dataset | Method | Overall | Macro-F1 | Bal. Acc. | Worst | Concept |
+| --- | --- | --- | --- | --- | --- | --- |
+| CUB | Reweighting | 69.60 ± 0.53 | 69.43 ± 0.61 | 69.70 ± 0.59 | 8.00 ± 6.91 | 90.30 ± 0.25 |
+| CUB | D-CGFS | 69.79 ± 0.85 | 69.66 ± 0.85 | 69.90 ± 0.85 | 8.67 ± 6.06 | 90.56 ± 0.08 |
+| CUB | Δ | +0.19 | +0.23 | +0.21 | +0.67 | +0.27 |
+| AwA2 | Reweighting | 89.88 ± 0.34 | 85.96 ± 0.60 | 85.89 ± 0.82 | 32.64 ± 2.99 | 93.42 ± 0.35 |
+| AwA2 | D-CGFS | 90.47 ± 0.27 | 86.50 ± 0.30 | 86.13 ± 0.45 | 30.51 ± 8.59 | 95.93 ± 0.16 |
+| AwA2 | Δ | +0.59 | +0.54 | +0.24 | -2.12 | +2.51 |
+| PBC | Reweighting | 99.63 ± 0.04 | 99.52 ± 0.06 | 99.56 ± 0.06 | 98.58 ± 0.45 | 93.11 ± 0.20 |
+| PBC | D-CGFS | 99.65 ± 0.04 | 99.55 ± 0.06 | 99.56 ± 0.06 | 98.58 ± 0.45 | 93.18 ± 0.59 |
+| PBC | Δ | +0.02 | +0.02 | +0.00 | +0.00 | +0.07 |
+
+附录或 limitation 中可报告 7pt：
+
+| Dataset | Method | Overall | Macro-F1 | Bal. Acc. | Worst | Concept |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7pt | Reweighting | 61.42 ± 1.50 | 48.70 ± 4.03 | 52.39 ± 4.58 | 30.65 ± 8.86 | 69.24 ± 0.91 |
+| 7pt | D-CGFS | 65.62 ± 1.86 | 45.79 ± 3.79 | 45.45 ± 3.79 | 11.11 ± 5.56 | 69.11 ± 1.06 |
+| 7pt | Δ | +4.20 | -2.91 | -6.94 | -19.54 | -0.14 |
 
 ### 7.2 CUB 结果解读
 
-CUB 是主实验数据集。D-CGFS 在 CUB 上效果最明显：
+CUB 是主实验数据集。与强 reweighting baseline 的 5-seed 对比显示，D-CGFS 的优势方向一致但幅度较小：
 
-1. 整体任务准确率从 57.80% 提升到 65.65%，提升 7.85 个百分点。
-2. Macro-F1 从 57.23% 提升到 65.65%，提升 8.42 个百分点。
-3. Balanced Acc 从 57.99% 提升到 65.72%，提升 7.72 个百分点。
-4. 最差类别准确率从 0.00% 提升到 10.00%。
-5. 自动弱势目标类准确率从 19.29% 提升到 42.86%，提升 23.57 个百分点。
-6. 目标类错分为基座类比例从 48.57% 降到 20.71%，下降 27.86 个百分点。
-7. 整体概念准确率略降，从 89.72% 到 89.49%，说明任务收益并非来自概念预测整体提升，而主要来自判别概念引导的决策边界调整。
+1. Overall accuracy：69.60% ± 0.53 -> 69.79% ± 0.85，平均 +0.19。
+2. Macro-F1：69.43% ± 0.61 -> 69.66% ± 0.85，平均 +0.23。
+3. Balanced Acc：69.70% ± 0.59 -> 69.90% ± 0.85，平均 +0.21。
+4. Worst-class accuracy：8.00% ± 6.91 -> 8.67% ± 6.06，平均 +0.67。
+5. Concept accuracy：90.30% ± 0.25 -> 90.56% ± 0.08，平均 +0.27。
 
 可写结论：
 
 ```text
-On CUB, D-CGFS substantially improves weak-target recognition and reduces target-to-base confusion,
-validating the motivation of discriminative concept-guided synthesis.
+On CUB, D-CGFS matches or slightly improves the reweighting baseline across overall accuracy, macro-F1, balanced accuracy, worst-class accuracy, and concept accuracy. The gains are consistent in direction but small, so the result should be described as competitive rather than as a significant win over reweighting.
 ```
 
-### 7.2.1 CUB 多 seed 稳定性
-
-CUB 已完成 seed 0、seed 1、seed 42 的 3-seed 汇总，结果在：
-
-```text
-paper_tables/cub_seed_sweep_summary.csv
-```
-
-3-seed 平均结果：
-
-| 指标 | SSCBM mean | D-CGFS mean | 平均变化 |
-| --- | ---: | ---: | ---: |
-| 整体任务准确率 | 65.17 | 68.59 | +3.42 |
-| 整体概念准确率 | 91.05 | 90.19 | -0.86 |
-| Macro-F1 | 64.80 | 68.50 | +3.70 |
-| Balanced Acc | 65.27 | 68.66 | +3.39 |
-| 最差类别准确率 | 4.44 | 5.56 | +1.11 |
-| 自动弱势目标类准确率 | 36.72 | 47.24 | +10.53 |
-| 自动基座类准确率 | 65.66 | 63.42 | -2.24 |
-| 目标类错分为基座类比例 | 22.74 | 13.45 | -9.29 |
-
-该结果支持 CUB 上的主结论：D-CGFS 平均提升整体任务表现、Macro-F1、Balanced Acc 和弱势目标类准确率，并降低 target-to-base confusion。需要注意的是，seed 间波动较大，尤其 seed42 的 baseline 明显更低，因此论文中应同时报告 mean/std，不应只展示单次最强结果。
+不要再使用“CUB 上显著超过强基线”这类表述。CUB 的作用是证明 D-CGFS 在强 reweighting baseline 下仍保持竞争力，并提供概念引导的可解释增强机制。
 
 ### 7.3 AwA2 结果解读
 
-AwA2 上 D-CGFS 的表现更温和：
+AwA2 是当前跨数据集强基线对比中最清楚的正证据。5-seed 结果显示：
 
-1. 整体任务准确率从 89.39% 提升到 90.01%。
-2. Macro-F1 从 86.02% 提升到 86.59%。
-3. Balanced Acc 从 85.60% 提升到 86.46%。
-4. 自动弱势目标类准确率保持 55.65% 不变。
-5. 自动基座类准确率从 81.44% 提升到 85.57%。
-6. target-to-base rate 从 17.74% 上升到 19.35%。
-7. 整体概念准确率略降。
+1. Overall accuracy：89.88% ± 0.34 -> 90.47% ± 0.27，平均 +0.59。
+2. Macro-F1：85.96% ± 0.60 -> 86.50% ± 0.30，平均 +0.54。
+3. Balanced Acc：85.89% ± 0.82 -> 86.13% ± 0.45，平均 +0.24。
+4. Worst-class accuracy：32.64% ± 2.99 -> 30.51% ± 8.59，平均 -2.12。
+5. Concept accuracy：93.42% ± 0.35 -> 95.93% ± 0.16，平均 +2.51。
 
 可写结论：
 
 ```text
-AwA2 shows overall generalization and base-class stabilization, but weak-target improvement is dataset-dependent.
+AwA2 provides the clearest cross-dataset evidence: D-CGFS improves overall accuracy, macro-F1, and concept accuracy over reweighting, although worst-class accuracy remains unstable.
 ```
 
-不要把 AwA2 写成“弱势目标类显著提升”。正确写法是整体鲁棒性提升、基座类更稳、目标类收益有限。
+不要把 AwA2 写成“弱势目标类显著提升”。正确写法是整体准确率、Macro-F1 和概念准确率提升明确，但 worst-class 指标仍有波动。
 
 ### 7.4 PBC 结果解读
 
-PBC baseline 已经非常强，任务准确率 99.65%，几乎接近饱和。因此 D-CGFS 没有明显提升空间：
+PBC baseline 已接近饱和，因此提升空间很小。5-seed 强基线结果显示：
 
-1. 整体任务准确率保持 99.65%。
-2. Macro-F1 从 99.50% 微升到 99.53%。
-3. Balanced Acc 从 99.50% 微升到 99.57%。
-4. 最差类别准确率从 97.82% 提升到 98.37%。
-5. target-to-base rate 从 0.29% 降到 0.23%。
-6. 整体概念准确率从 94.14% 降到 93.30%。
+1. Overall accuracy：99.63% ± 0.04 -> 99.65% ± 0.04，平均 +0.02。
+2. Macro-F1：99.52% ± 0.06 -> 99.55% ± 0.06，平均 +0.02。
+3. Balanced Acc：99.56% ± 0.06 -> 99.56% ± 0.06，基本持平。
+4. Worst-class accuracy：98.58% ± 0.45 -> 98.58% ± 0.45，持平。
+5. Concept accuracy：93.11% ± 0.20 -> 93.18% ± 0.59，平均 +0.07。
 
 可写结论：
 
 ```text
-On the near-saturated PBC dataset, D-CGFS preserves task performance and slightly improves balanced and worst-class metrics,
-indicating that the method does not destabilize an already strong baseline.
+On the near-saturated PBC dataset, D-CGFS preserves the reweighting-level task performance and slightly improves overall, macro-F1, and concept accuracy, indicating that concept-guided synthesis does not destabilize an already strong model.
 ```
 
 不要夸大 PBC。它主要证明方法不会明显破坏高性能模型。
 
 ### 7.5 7-point 结果解读
 
-7-point 是困难数据集，baseline 明显较弱，因此更能体现 D-CGFS 的增益：
+7-point 不建议作为主文“强基线全面胜出”的证据。5-seed 强基线结果显示：
 
-1. 整体任务准确率从 61.27% 提升到 66.84%，提升 5.57 个百分点。
-2. 整体概念准确率从 69.81% 提升到 71.38%，提升 1.57 个百分点。
-3. Macro-F1 从 46.39% 提升到 51.77%，提升 5.38 个百分点。
-4. Balanced Acc 从 47.53% 提升到 50.68%，提升 3.15 个百分点。
-5. 自动弱势目标类准确率从 61.27% 提升到 66.84%。
-6. 自动基座类准确率从 61.11% 提升到 67.20%。
-7. target-to-base rate 从 23.54% 降到 20.76%。
+1. D-CGFS 相比 Reweighting 的 overall accuracy 提升 +4.20 个百分点。
+2. selected target accuracy 同步提升 +4.20 个百分点。
+3. 但 Macro-F1 下降 -2.91 个百分点。
+4. Balanced Acc 下降 -6.94 个百分点。
+5. Worst-class accuracy 下降 -19.54 个百分点。
+6. 整体概念准确率基本持平，略降 -0.14 个百分点。
 
 可写结论：
 
 ```text
-On 7-point, D-CGFS improves both task and concept metrics, suggesting that concept-guided synthesis is especially useful when the baseline has substantial room for improvement.
+On 7-point, D-CGFS improves overall accuracy but degrades macro-F1, balanced accuracy, and worst-class accuracy compared with reweighting. This suggests that small medical datasets require additional class-balancing constraints and should be discussed as a limitation rather than as primary evidence of superiority.
 ```
 
 ### 7.5.1 7-point 多 seed 稳定性
@@ -572,7 +556,7 @@ paper_tables/7pt_seed_sweep_summary.csv
 | 自动基座类准确率 | 68.85 | 72.11 | +3.26 |
 | 目标类错分为基座类比例 | 23.88 | 23.38 | -0.51 |
 
-该结果说明 7-point 上 D-CGFS 平均提升整体任务准确率、弱势目标类准确率和基座类准确率，但 Macro-F1、Balanced Acc、worst-class 等尾部指标存在明显 seed 波动，不能写成“所有尾部指标稳定提升”。更稳妥的论文表述是：D-CGFS 在 7-point 多 seed 上显示出平均整体收益，但尾部类别改善仍不稳定。
+该早期 7-point 多 seed 结果只能说明 D-CGFS 相比 SSCBM baseline 有一定平均整体收益；结合最新 Reweighting 强基线结果，论文必须进一步指出：7pt 上 D-CGFS 的类别均衡指标不如 reweighting，因此 7pt 应作为 limitation 或附录分析，而不是主文强证据。
 
 ### 7.5.2 7-point 标注比例敏感性
 
@@ -599,27 +583,31 @@ paper_tables/7pt_labeled_ratio_sweep.csv
 | 0.20 | 最差类别准确率 | 9.76 | 11.11 | +1.36 |
 | 0.20 | 目标类错分为基座类比例 | 33.92 | 22.78 | -11.14 |
 
-该结果说明，在 7-point 上 D-CGFS 的收益不是只出现在默认 `labeled_ratio=0.10`。在更低标注比例 0.05 和更高标注比例 0.20 下，D-CGFS 均提升整体任务准确率、Macro-F1、Balanced Acc 和弱势目标类准确率，并降低 target-to-base confusion。需要注意，0.20 下 baseline 任务准确率低于 0.10/0.05，说明该数据集的划分和训练波动较明显；论文中应把该实验写作敏感性补充，而不是绝对单调的标注比例规律。
+该结果说明，在 7-point 上 D-CGFS 的收益不是只出现在默认 `labeled_ratio=0.10`。在更低标注比例 0.05 和更高标注比例 0.20 下，D-CGFS 均提升整体任务准确率、Macro-F1、Balanced Acc 和弱势目标类准确率，并降低 target-to-base confusion。需要注意，0.20 下 baseline 任务准确率低于 0.10/0.05，说明该数据集的划分和训练波动较明显；论文中应把该实验写作敏感性补充，而不是绝对单调的标注比例规律。该敏感性实验是相对 SSCBM baseline 的补充，不改变 7pt 在强 reweighting baseline 下应作为 limitation 呈现的结论。
 
 ## 8. 强 baseline 与主方法定位
 
-CUB 上的强 baseline 结果在：
+当前最重要的强 baseline 结果在：
 
 ```text
-paper_tables/final_strong_baseline_context.csv
+paper_tables/reweight_dcgfs_paper_tables.md
+paper_tables/reweight_dcgfs_main_table.tex
+paper_tables/reweight_dcgfs_seed_delta_summary.csv
 ```
 
 核心事实：
 
-1. Reweighting 和 class-balanced loss 在 selected target accuracy 上高于 D-CGFS。
-2. 但它们对 selected base accuracy 的损伤更大。
-3. D-CGFS 的优势不是单纯追求 selected target accuracy 最高，而是提供概念引导、target-base 显式建模、可解释合成与基座类保持之间的折中。
+1. D-CGFS 在 CUB、AwA2、PBC 上相对 Reweighting 保持或小幅提升 overall accuracy 和 Macro-F1。
+2. AwA2 的证据最清楚：overall +0.59、Macro-F1 +0.54、Concept +2.51。
+3. CUB 的提升方向为正但幅度较小，应写成 match or slightly improve，而不是显著超过。
+4. PBC 已近饱和，主要说明 D-CGFS 不破坏高性能模型。
+5. 7pt 上 D-CGFS 提升 overall，但降低 Macro-F1、Balanced Acc 和 worst-class accuracy，必须作为 limitation。
+6. D-CGFS 的定位不是替代所有不平衡学习方法，而是提供概念引导、target-base 显式建模和可解释特征空间增强。
 
 写作建议：
 
 ```text
-D-CGFS should be positioned as a concept-guided weak-class augmentation method,
-not as a universal replacement for all imbalance baselines.
+D-CGFS should be positioned as a concept-guided feature-space augmentation method that complements reweighting, not as a universal replacement for imbalance-learning baselines.
 ```
 
 中文写法：
@@ -697,6 +685,43 @@ After D-CGFS, the model relies less on external intervention to reach higher wea
 suggesting that discriminative concept evidence has been partially internalized.
 ```
 
+### 9.4 论文级可视化图组
+
+当前已经补充 CUB 论文级可视化图组，路径：
+
+```text
+paper_figures/
+```
+
+生成命令：
+
+```bash
+MPLCONFIGDIR=/tmp/matplotlib .venv/bin/python make_paper_visualizations.py
+```
+
+主要文件：
+
+```text
+paper_figures/cub_pair0_evidence_chain.png
+paper_figures/cub_pair1_evidence_chain.png
+paper_figures/cub_pair2_evidence_chain.png
+paper_figures/cub_pair3_evidence_chain.png
+paper_figures/cub_pair4_evidence_chain.png
+paper_figures/cub_pair_visualization_index.csv
+paper_figures/cub_synthetic_quality_distribution.png
+paper_figures/cub_visual_quality_summary.csv
+```
+
+这些图补上了论文中需要的证据链可视化：
+
+1. target-base pair 案例图。
+2. target 判别概念区域 mask overlay。
+3. base mask overlay。
+4. 诊断性像素代理图，用于展示 mask 覆盖区域。
+5. pair-topk 前后 target probability 和 concept_delta 分布。
+
+需要注意：这些图服务于 feature-space synthesis 的证据链，不是合成特征 `F_syn` 的反演图，也不是真实图像生成结果。正确写法是“feature-space synthesis visualization”、“diagnostic pixel proxy” 或“evidence-chain visualization”；不要写成“generated synthetic images” 或 “photorealistic synthesized samples”。
+
 ## 10. 消融和历史探索
 
 历史探索结果不作为主方法，但可以用于讨论方法选择。
@@ -706,7 +731,7 @@ suggesting that discriminative concept evidence has been partially internalized.
 ```text
 paper_tables/main_component_ablation.csv
 paper_tables/final_archived_diagnostics.csv
-experiment_records/
+cleanup/20261104/historical_markdown_20261104.tar.gz
 final_evaluation_results/problem6_dcgfs_*
 ```
 
@@ -797,8 +822,8 @@ paper_tables/main_component_ablation.csv
 | `final_evaluation_results/` | 最终分类评估结果。 |
 | `explainability_results/` | CUB 可解释性评估结果。 |
 | `paper_tables/` | 论文表格、汇总结果、本文档。 |
-| `experiment_records/` | 实验过程记录和历史探索总结。 |
-| `generated_data/` | D-CGFS 合成特征与可视化图片。 |
+| `cleanup/20261104/historical_markdown_20261104.tar.gz` | 归档的实验过程记录和历史探索总结。 |
+| `generated_data/` | D-CGFS 合成特征与诊断可视化图片；训练和评估使用 `.pt` 特征。 |
 | `data/D-CGFS_Auxiliary*` | target-base pair、mask、mapping 等辅助文件。 |
 | `checkpoints/` | baseline 和 D-CGFS checkpoint。 |
 | `problem6_experiment_protocol/` | 自动生成的实验命令 CSV。 |
@@ -807,9 +832,8 @@ paper_tables/main_component_ablation.csv
 
 | 文件 | 作用 |
 | --- | --- |
-| `baseline/Semi-supervised Concept Bottleneck Models.pdf` | SSCBM 原论文。 |
-| `baseline/current_idea_D-CGFS.md` | D-CGFS 主方案 idea 文档。 |
 | `baseline/README.md` | baseline 目录说明。 |
+| `cleanup/20261104/historical_markdown_20261104.tar.gz` | 归档的 D-CGFS 方案和阶段材料。 |
 
 ## 12. 复现实验命令
 
@@ -863,6 +887,48 @@ CUB 多 seed：
 .venv/bin/python run_problem6_experiments.py --run --only-group 7pt_labeled_ratio_sweep
 ```
 
+AwA2 多 seed：
+
+```bash
+.venv/bin/python run_problem6_experiments.py --run --only-group awa2_seed_sweep
+```
+
+PBC 多 seed：
+
+```bash
+.venv/bin/python run_problem6_experiments.py --run --only-group pbc_seed_sweep
+```
+
+CUB/7-point 置信区间统计表：
+
+```bash
+.venv/bin/python summarize_seed_statistics.py
+```
+
+AwA2/PBC 多 seed 跑完后的汇总命令示例：
+
+```bash
+.venv/bin/python collect_seed_sweep_results.py \
+  --dataset AwA2 \
+  --result 0:final_evaluation_results/awa2_seed0_dcgfs_target_score_w015 \
+  --result 1:final_evaluation_results/awa2_seed1_dcgfs_target_score_w015 \
+  --result 2:final_evaluation_results/awa2_seed2_dcgfs_target_score_w015 \
+  --detail-output paper_tables/awa2_seed_sweep_detail.csv \
+  --summary-output paper_tables/awa2_seed_sweep_summary.csv \
+  --ci-output paper_tables/awa2_seed_statistics_with_ci.csv
+```
+
+```bash
+.venv/bin/python collect_seed_sweep_results.py \
+  --dataset PBC \
+  --result 0:final_evaluation_results/pbc_seed0_dcgfs_target_score_w015 \
+  --result 1:final_evaluation_results/pbc_seed1_dcgfs_target_score_w015 \
+  --result 2:final_evaluation_results/pbc_seed2_dcgfs_target_score_w015 \
+  --detail-output paper_tables/pbc_seed_sweep_detail.csv \
+  --summary-output paper_tables/pbc_seed_sweep_summary.csv \
+  --ci-output paper_tables/pbc_seed_statistics_with_ci.csv
+```
+
 ### 12.7 baseline 训练命令
 
 PBC baseline：
@@ -895,7 +961,7 @@ AwA2 baseline：
 2. 弱势类和相似类别混淆仍然存在。
 3. 提出 D-CGFS，将概念解释能力转化为概念引导的数据增强能力。
 4. 方法自动选择 target-base pair，定位判别概念区域，在特征空间合成目标类样本。
-5. 四个数据集上验证，CUB 和 7pt 的主要指标提升较明显，AwA2/PBC 保持或小幅改善整体鲁棒性。
+5. 四个数据集上验证；主文强调 CUB、AwA2、PBC 相对 reweighting 的稳定或小幅收益，并将 7pt 作为限制性结果讨论。
 
 ### Introduction
 
@@ -948,10 +1014,11 @@ AwA2 baseline：
 
 建议强调：
 
-1. D-CGFS 在 CUB 和 7pt 上主要指标提升较明显。
-2. AwA2 的收益主要体现在整体和基座类稳定。
-3. PBC baseline 近饱和，提升空间有限，但 D-CGFS 没有破坏性能。
-4. 方法不是所有不平衡学习 baseline 的替代品，而是概念引导的弱势类增强机制。
+1. D-CGFS 在 CUB、AwA2、PBC 上相对 reweighting 保持或小幅提升 overall accuracy 和 Macro-F1。
+2. AwA2 的收益最明确，尤其整体准确率、Macro-F1 和概念准确率。
+3. PBC baseline 近饱和，主要说明 D-CGFS 没有破坏性能。
+4. 7pt 提升 overall 但损伤 macro/balanced/worst，应作为 limitation。
+5. 方法不是所有不平衡学习 baseline 的替代品，而是概念引导的弱势类增强机制。
 5. 未来可以做四数据集完整多 seed、更大范围 labeled-ratio sweep、更多合成质量控制和更强 concept localization。
 
 ### Conclusion
@@ -961,9 +1028,9 @@ AwA2 baseline：
 ```text
 本文提出 D-CGFS，将 SSCBM 的概念解释能力转化为可解释的数据增强能力。
 通过自动发现 weak target-base pair、选择判别概念、定位概念区域并进行特征空间合成，
-D-CGFS 能够改善弱势类和困难分类场景中的任务表现。
-四个数据集实验表明，该方法在 CUB 和 7-point 上提升多项主要指标，
-在 AwA2 和 PBC 上保持或小幅改善整体鲁棒性。
+D-CGFS 能够将概念解释结构转化为可控的数据增强机制。
+五随机种子强基线实验表明，该方法在 CUB、AwA2 和 PBC 上相对 reweighting 保持或小幅提升整体准确率和 Macro-F1；
+同时，7-point 结果显示该方法在小型医疗数据集上仍需要更强的类别均衡约束。
 ```
 
 ## 14. 建议贡献点写法
@@ -979,7 +1046,7 @@ D-CGFS 能够改善弱势类和困难分类场景中的任务表现。
 下面是一段可供 AI 初稿使用的中文摘要草稿：
 
 ```text
-概念瓶颈模型通过显式预测人类可理解概念提升了深度模型的可解释性，半监督概念瓶颈模型进一步降低了对大规模概念标注的依赖。然而，在细粒度和类别不均衡场景中，弱势类别仍容易缺乏稳定的判别概念证据，并被语义相似的强势类别混淆。为此，本文提出 D-CGFS，一种判别概念引导的特征合成方法。该方法首先基于验证集错误模式、视觉原型和概念原型自动发现弱势目标类及其语义兼容基座类；随后选择目标类相对于基座类更强的判别概念集合，并利用 SSCBM 的概念响应定位判别区域；最后在中间特征空间中将目标类判别概念证据注入基座类结构特征，生成用于平衡训练的合成目标类特征。为控制合成样本质量，D-CGFS 采用 pair 内 top-k 筛选，并结合 base preservation 约束减轻对相似基座类的副作用。在 CUB-200-2011、AwA2、PBC/WBCatt 和 7-point 四个数据集上的实验表明，D-CGFS 在 CUB 和 7-point 上提升任务准确率、Macro-F1 和弱势类相关指标，在 AwA2 和 PBC 上保持或小幅改善整体鲁棒性。结果表明，将概念解释结构转化为概念引导的数据增强机制，是提升半监督概念瓶颈模型弱势类表现的一条有效路径。
+概念瓶颈模型通过显式预测人类可理解概念提升了深度模型的可解释性，半监督概念瓶颈模型进一步降低了对大规模概念标注的依赖。然而，在细粒度和类别不均衡场景中，弱势类别仍容易缺乏稳定的判别概念证据，并被语义相似的强势类别混淆。为此，本文提出 D-CGFS，一种判别概念引导的特征合成方法。该方法首先基于验证集错误模式、视觉原型和概念原型自动发现弱势目标类及其语义兼容基座类；随后选择目标类相对于基座类更强的判别概念集合，并利用 SSCBM 的概念响应定位判别区域；最后在中间特征空间中将目标类判别概念证据注入基座类结构特征，生成用于平衡训练的合成目标类特征。为控制合成样本质量，D-CGFS 采用 pair 内 top-k 筛选，并结合 base preservation 约束减轻对相似基座类的副作用。五随机种子强基线实验表明，D-CGFS 在 CUB-200-2011、AwA2 和 PBC/WBCatt 上相对 reweighting 保持或小幅提升整体准确率与 Macro-F1，其中 AwA2 的整体准确率、Macro-F1 和概念准确率提升最明确；同时，7-point 结果显示该方法在小型医疗数据集上仍需要更强的类别均衡约束。结果表明，将概念解释结构转化为概念引导的数据增强机制，是提升半监督概念瓶颈模型弱势类表现的一条有前景但需与不平衡学习约束结合的路径。
 ```
 
 ## 16. 推荐英文标题
@@ -1005,14 +1072,14 @@ Discriminative Concept-Guided Feature Synthesis for Imbalanced Semi-Supervised C
 3. 不要声称 PBC 有显著提升，因为 baseline 已近饱和。
 4. 不要把 feature refinement、retrieval residual、model-aware D、hybrid pair refinement 写成主方法。
 5. 不要把 heatmap localization 写成全面提升；CUB heatmap 指标并不全面改善。
-6. 可以强调 CUB 和 7pt 的主要指标提升，以及 PBC/AwA2 上的方法稳定性和跨数据集鲁棒性。
-7. 可以强调 target-to-base confusion 在 CUB 和 7pt 上下降，这与方法动机直接相关。
+6. 可以强调 CUB、AwA2、PBC 在 5-seed 强基线对比中 overall 和 Macro-F1 保持或小幅提升。
+7. 7pt 必须写成 limitation：overall 提升，但 macro-F1、balanced accuracy 和 worst-class accuracy 低于 reweighting。
 8. 可以强调 selected target/base 指标体现了方法不是只看整体准确率，而是关注弱势类和副作用。
-9. 当前已经补充 CUB 与 7-point 的 3-seed 结果，以及 7-point 的 labeled-ratio 0.05/0.20 敏感性实验；AwA2/PBC 仍主要报告 seed=42，若需要更严格统计显著性，可以继续扩展到四数据集全 seed。
+9. 当前已经补充 CUB、AwA2、PBC、7pt 的 5-seed Reweighting vs D-CGFS 强基线对比；论文不应再使用“AwA2/PBC 仍主要报告 seed=42”的旧说法。
 10. 论文应把 D-CGFS 定位为概念引导的增强方法，而不是通用不平衡学习最优解。
 
 ## 18. 一句话核心结论
 
 ```text
-D-CGFS 将 SSCBM 的概念解释能力转化为弱势类增强能力：通过自动发现 target-base confusion、选择判别概念、定位概念区域并在特征空间合成目标类证据，它在 CUB 和 7-point 等困难场景中改善分类表现，并在高性能数据集上保持整体稳定。
+D-CGFS 将 SSCBM 的概念解释能力转化为弱势类增强能力：通过自动发现 target-base confusion、选择判别概念、定位概念区域并在特征空间合成目标类证据，它在 CUB、AwA2 和近饱和 PBC 上相对 reweighting 保持或小幅提升整体表现，但在 7pt 上暴露出类别均衡不足的限制。
 ```

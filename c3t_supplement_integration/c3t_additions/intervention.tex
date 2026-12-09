@@ -1,0 +1,68 @@
+The intervention asks what happens to the multiclass decision when the
+oracle sets selected concept probabilities to the proxies of the known
+true class. For each seed, B supplies its highest-scoring non-true rival
+and the eligible concepts with opposite reliable proxy states. We rank
+those concepts by decreasing \(\lvert q_{B,k}\rvert\), breaking exact ties
+by ascending concept index. B, C, D and M receive the same ordered choices.
+The Top-3 rival reference in the polarity analysis plays no role in this
+selection.
+
+For a budget \(K\in\{1,3,5\}\) and each selected concept \(k\), we replace
+\(p_k\) by \(a_{y,k}\) in \(z_k=p_k e_k^++(1-p_k)e_k^-\). Contexts, other
+probabilities and the task head remain fixed. An image with fewer than
+\(K\) candidates receives every available intervention. An image with
+no candidates would keep its prediction and remain in the denominator.
+Across these masks and seeds, every image had at least one candidate,
+22--24 images per seed had fewer than three, and 49--51 had fewer than
+five. This oracle uses true class labels during offline evaluation.
+The proxy supplies no independent observation of the attribute on the image.
+
+\paragraph{Polarity, gain and final accuracy.}
+Polarity improvement compares the signs or alignments of sensitivities
+between methods before intervention. Intervention gain is the within-model
+change \(G=A_{\rm post}-A_{\rm pre}\), in pp, on the same CPU path.
+Post-intervention accuracy \(A_{\rm post}\) is the percentage of images
+classified correctly after replacement. For methods \(X,Y\), their
+post-accuracy difference includes both their starting difference and
+\(G_X-G_Y\).
+
+For example, on VAL1198 under fixed B Top-1 rivals, D and M have sign
+agreement of 89.916\% and 90.478\%. At \(K=5\), D gains \(4.090\pm0.457\)
+pp and finishes at \(81.511\pm0.941\%\). M gains \(3.568\pm0.267\) pp and
+finishes at \(81.532\pm0.619\%\). Their starting accuracies are
+77.421\% and 77.963\%. The ordering by final mean accuracy therefore
+differs from the ordering by mean gain.
+Tables~\ref{tab:c3t-add-intervention} and~\ref{tab:c3t-add-gain-pairs}
+report every budget, both controls and all three masks.
+
+\paragraph{Corrections and newly introduced errors.}
+On VAL1198, C turned one initially correct prediction into an error at
+\(K=3\) in FT1. At \(K=5\), it introduced one error in each of FT1 and FT2.
+B, D and M introduced zero errors at the measured budgets. We report
+both errors and recoveries because accuracy gain reflects their difference.
+Table~\ref{tab:c3t-add-strata} distinguishes strata defined by B's initial
+correctness, which contain the same images for all methods within a seed,
+from each model's own initially correct and wrong images.
+
+At \(K=1\) in FT2, both B and D corrected 11 errors and introduced zero
+on every mask. Subtracting the saved floating-point percentage changes
+gives \(+1.42\times10^{-14}\), \(0\), and \(-1.42\times10^{-14}\) pp on
+VAL1198, VAL1197 and VAL1196, respectively. The sealed strict-sign
+counts (positive/negative/zero) for D minus B are accordingly 4/0/0,
+3/0/1 and 3/1/0. Counts of corrected minus newly wrong images give three
+advances and one tie on each mask. The sole flagged case of higher
+polarity and lower gain in the saved consistency table is this FT2
+VAL1196 entry. The other two masks reuse those images.
+
+\input{c3t_additions/tables/intervention}
+
+\begin{figure*}[tp]
+\centering
+\includegraphics[width=\textwidth]{c3t_additions/figures/intervention_curves.pdf}
+\caption{CPU proxy-oracle intervention on VAL1198, VAL1197 and VAL1196.
+From left to right, the panels show post-intervention accuracy, accuracy
+gain, newly wrong predictions as a percentage of initially correct images,
+and change in the true-versus-fixed-rival margin. Error bars show sample
+SD across the four fine-tuning seeds.}
+\label{fig:c3t-add-intervention}
+\end{figure*}

@@ -149,6 +149,7 @@ paper_tables/paper_draft_materials.md
 paper_tables/multi_dataset_results.csv
 paper_tables/final_report_summary.md
 paper_tables/cub_seed_sweep_summary.csv
+paper_tables/seed_statistics_with_ci.csv
 paper_tables/7pt_seed_sweep_summary.csv
 paper_tables/7pt_labeled_ratio_sweep.csv
 paper_tables/main_component_ablation.csv
@@ -171,6 +172,26 @@ paper_tables/explainability_results.csv
 保留。写论文时以 paper_draft_materials.md 中列出的主表为准。
 ```
 
+### 4. 论文级可视化已单独归档
+
+当前新增：
+
+```text
+paper_figures/
+```
+
+用途：
+
+```text
+存放论文中可以直接引用的 target-base evidence chain、概念区域示意图和合成质量分布图。
+```
+
+注意：
+
+```text
+paper_figures/ 是可提交的小体积论文证据链可视化；generated_data/ 下的 synthesized_images 和 feature 文件仍属于可再生成中间产物，不建议提交到 GitHub。D-CGFS 训练样本是 feature 文件，不是 synthesized_images 中的诊断图片。
+```
+
 ## 三、建议建立的文件夹
 
 本次已经新增：
@@ -190,6 +211,18 @@ docs/
 ```text
 docs/PROJECT_STRUCTURE.md
 docs/FILE_AUDIT.md
+```
+
+本次也新增：
+
+```text
+paper_figures/
+```
+
+用途：
+
+```text
+集中保存论文级 PNG 图和图索引 CSV，避免继续混在 generated_data/ 的实验中间产物里。
 ```
 
 后续可选新增：

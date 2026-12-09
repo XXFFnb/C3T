@@ -1,0 +1,32 @@
+{
+  "review_date": "2026-11-04",
+  "inspection": "IDE file searches including excluded files, directory tree and historical text receipts only",
+  "checkpoint_loaded_by_assistant": false,
+  "checkpoint_hash_recomputed_by_assistant": false,
+  "valid_independent_stagea_count_found": 1,
+  "seeds": {
+    "0": {
+      "status": "EXISTING_WITH_HISTORICAL_COMPLETE_PROVENANCE",
+      "checkpoint": "clean_baseline/runs/stagea_seed0_numeric_repair/clean_sscbm_seed0_final_epoch100.pt",
+      "epoch": 100,
+      "optimizer_steps": 7400,
+      "historical_sha256": "84241643d9765c529fff2eacbc64fa124aedb2211db6015f06fb9dedc5398b8c",
+      "historical_bytes": 238014095,
+      "historical_tensor_state_sha256": "219612b598b33f877279b1b53a646250fbe47403498b37b2ede42f293ead2556",
+      "provenance": "SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_PROVENANCE.json",
+      "configuration_sources": ["clean_baseline/stagea_seed0.py", "clean_baseline/sscbm.py", "clean_baseline/cub.py", "configs/CUB-200-2011.yaml"],
+      "training": {"architecture": "ResNet34_112concept_32embedding_200class", "epochs": 100, "batch_size": 64, "steps_per_epoch": 74, "drop_last": true, "optimizer": "SGD", "initial_lr": 0.01, "momentum": 0.9, "weight_decay": 0.000005, "lambda_L": 1, "lambda_U": 0.1, "KNN_K": 3, "concept_L_count": 600, "L_policy": "first3_per_class", "training_intervention_probability": 0.25, "intervention_GT_scope": "L_only", "BN_training": true, "scheduler": "ReduceLROnPlateau_factor0.1_patience10_last_training_batch_loss", "checkpoint_selection": "fixed_epoch100"},
+      "validation": {"images": 1198, "Overall": 0.7237061769616027, "Macro_F1": 0.7119620120161916, "Balanced": 0.7343232323232323, "Worst": 0.0},
+      "validation_sources": ["SSCBM_CLEAN_STAGEA_SEED0_NUMERIC_REPAIR_RESULTS.md", "clean_baseline/runs/stagea_seed0_numeric_repair/epoch_100.json", "concept_consistent_reweight/runs/seed0_fp32_audit_repair/final_metrics.csv"]
+    },
+    "1": {"status": "NO_CERTIFIED_INDEPENDENT_STAGEA_CHECKPOINT_FOUND", "checkpoint": null, "epoch": null, "historical_sha256": null, "training_configuration": null, "validation": null},
+    "2": {"status": "NO_CERTIFIED_INDEPENDENT_STAGEA_CHECKPOINT_FOUND", "checkpoint": null, "epoch": null, "historical_sha256": null, "training_configuration": null, "validation": null},
+    "3": {"status": "NO_CERTIFIED_INDEPENDENT_STAGEA_CHECKPOINT_FOUND", "checkpoint": null, "epoch": null, "historical_sha256": null, "training_configuration": null, "validation": null},
+    "4": {"status": "NO_CERTIFIED_INDEPENDENT_STAGEA_CHECKPOINT_FOUND", "checkpoint": null, "epoch": null, "historical_sha256": null, "training_configuration": null, "validation": null}
+  },
+  "excluded_checkpoints": [
+    {"path": "clean_baseline/runs/stageb_seed0_selected_class_replay/C1/clean_sscbm_seed0_C1_final_epoch20.pt", "reason": "StageB continuation of seed0, not an independent StageA seed"},
+    {"path": "clean_baseline/runs/stageb_seed0_selected_class_replay/C2/clean_sscbm_seed0_C2_final_epoch20.pt", "reason": "StageB continuation of seed0, not an independent StageA seed"}
+  ],
+  "prohibited_substitution": ["legacy checkpoints", "seed0 file copies with new seed names", "repacked seed0 tensors with altered metadata", "counting fine-tuning RNG repeats as independent StageA seeds"]
+}

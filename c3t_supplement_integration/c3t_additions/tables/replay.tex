@@ -1,0 +1,33 @@
+% Data: cub_concept_intervention/runs/stagea0_ft0123/NUMERICAL_AUDIT.json
+\begin{table*}[tp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+FT & Method & Max logit error & Max prob.\ error & Max margin identity error & Changed ID (GPU \(\to\) CPU) \\
+\midrule
+0 & B & 0.01107407 & 0.00261259 & 0.00000829 & --- \\
+0 & C & 0.01152802 & 0.00275326 & 0.00000689 & --- \\
+0 & D & 0.01195908 & 0.00185639 & 0.00001037 & --- \\
+0 & M & 0.01266670 & 0.00254923 & 0.00000940 & --- \\
+\midrule
+1 & B & 0.01099491 & 0.00267571 & 0.00000817 & --- \\
+1 & C & 0.01109982 & 0.00266859 & 0.00000814 & 9937 (\(168\to 156\)) \\
+1 & D & 0.01212502 & 0.00250947 & 0.00001030 & --- \\
+1 & M & 0.01231194 & 0.00209695 & 0.00000974 & --- \\
+\midrule
+2 & B & 0.01133251 & 0.00261432 & 0.00000943 & --- \\
+2 & C & 0.01146793 & 0.00281769 & 0.00000973 & 431 (\(29\to 28\)) \\
+2 & D & 0.01188660 & 0.00177723 & 0.00001125 & --- \\
+2 & M & 0.01267815 & 0.00199872 & 0.00001189 & --- \\
+\midrule
+3 & B & 0.01104069 & 0.00260633 & 0.00000895 & --- \\
+3 & C & 0.01126957 & 0.00269181 & 0.00000870 & 5286 (\(182\to 195\)) \\
+3 & D & 0.01258850 & 0.00165817 & 0.00001135 & --- \\
+3 & M & 0.01234245 & 0.00182086 & 0.00001068 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Intervention numerical audit on VAL1198. Logit and probability errors compare the CPU baseline with historical GPU outputs. The margin column checks the analytic shift against the native CPU head. Prediction pairs use zero-based class indices.}
+\label{tab:c3t-add-replay}
+\end{table*}

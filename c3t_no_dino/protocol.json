@@ -1,0 +1,62 @@
+{
+  "protocol": "c3t-no-dino-stagea0-ft0-fixed-v1",
+  "stagea_seed": 0,
+  "finetune_seed": 0,
+  "arms": [
+    "A",
+    "B",
+    "C"
+  ],
+  "output": "c3t_no_dino/runs/stagea0_ft0",
+  "classes": 200,
+  "concepts": 112,
+  "embedding_size": 32,
+  "epochs": 20,
+  "steps_per_epoch": 75,
+  "total_updates": 1500,
+  "extra_weight": 0.1,
+  "A": "fresh Concept-Faithful F0 via unchanged certified CW/F0 train_arm",
+  "B": "F0 + 0.1 * original C3T helper C (unweighted primary L BCE)",
+  "C": "F0 + 0.1 * original C3T helper D (Top1 polarity loss)",
+  "historical_A_reused": false,
+  "baseline_policy": "fresh paired A/B/C; A exact state replay against certified historical F0 before B/C or VAL",
+  "no_DINO": true,
+  "no_visual_adapter": true,
+  "new_parameters": 0,
+  "TEST_access": false,
+  "VAL_selection": false,
+  "evaluation": "fixed epoch20 VAL1198 only after all three endpoints; paired C-A/C-B/B-A; no best epoch or threshold search",
+  "metrics": [
+    "Overall",
+    "Macro_F1",
+    "Balanced",
+    "Worst",
+    "ClassLevel_concept_accuracy",
+    "ClassLevel_concept_macro_F1"
+  ],
+  "decision": "descriptive one-FT-seed ablation: C must improve Overall and Macro-F1 over both A and B to support incremental task benefit here; concept tradeoffs reported; no significance or independent-StageA claim",
+  "baseline_reference": "concept_consistent_reweight/reference/F0_protocol.json",
+  "baseline_reference_sha256": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+  "permission": "clean_baseline/evidence/input_provenance.json",
+  "permission_sha256": "084693d2cad05bff22fab5216ff4b732ce4cf0c846ec7ccee79d0108e768499a",
+  "image_reference_sha256": "ca0bc4d4c7202424c36ec78f8f425e3970a6695c2214a3fbf2b9b93f3ad02d53",
+  "stagea_provenance_sha256": "fb7ab477ecd682485c0123d938c6dc1996c6a664758235fce856191df626fc17",
+  "c3t_method_sha256": "dc2196159e2432f9445b0496e297f1ffe0c16debe5deaebcbccb5c79cf932d4a",
+  "historical_F0": {
+    "run": "concept_consistent_reweight/runs/seed0_fp32_audit_repair",
+    "protocol": "concept-consistent-reweight-cub-fixed-v1",
+    "files": {
+      "F0/model_epoch20.pt": "95309d2eb33c14fa973184881f83c81f542aa96b5015e538e31a53b1f9b9b1d5",
+      "F0/training_audit.json": "2c1ab582b6556fb33aea4d81059c1c38ad7a4dd3da19dce3014b3a190ba0c33c",
+      "F0/batch_receipts.csv": "7ff7c6ad41133c90460636c41422972057488c1744e4a6f4ba161e4b598f407e",
+      "F0/initialization_and_scope.json": "af0a8c3201e5cfcedce6e97b62411c6dafa9d8349d3b035007493088e554a89b",
+      "environment.json": "a3d857cc3a6364342e04e454ed54d5ebec6cac2fd45884aa18696091fd4972e9",
+      "resolved_protocol.json": "82d4015541ec73b2d405d9df818bbaa3070cc70b8adf051c66800a1dd7145df7",
+      "frozen_train_weights.npz": "e0301413516b4630aceb4f6f2940bfe6da218830faf1e4ea32fe622d93337b5f",
+      "teacher_train_native.npz": "a43be6639c252036009bdfc25260b1c79e83d880452a1ea332ccc85239d00576"
+    }
+  },
+  "gradient_policy": "original Top1 helper unchanged; detached rival/head; primary legal reliable opposite slots; global eligible-slot mean; no norm normalization",
+  "failure_policy": "stop before further experiments on identity/replay/technical failure; preserve all artifacts; no automatic source/hash/epsilon/budget repair"
+}
+

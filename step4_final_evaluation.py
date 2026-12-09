@@ -23,6 +23,7 @@
 # final_evaluation_results/model_summary.csv
 # final_evaluation_results/target_class_accuracy.csv
 # final_evaluation_results/target_base_confusion.csv
+# final_evaluation_results/target_prediction_breakdown.csv
 # final_evaluation_results/used_target_base_pairs.csv
 #
 # 作者：[肖凡]
@@ -31,6 +32,8 @@
 
 import os
 import argparse
+import json
+import hashlib
 import torch
 import numpy as np
 import pandas as pd
@@ -69,6 +72,7 @@ def parse_args():
     parser.add_argument("--candidate-name", default=f"SSCBM + {METHOD_ACRONYM}")
     parser.add_argument("--save-dir", default=SAVE_DIR)
     parser.add_argument("--pair-csv", default=None, help="target_base_pairs.csv 路径；不填使用数据集默认路径。")
+    parser.add_argument("--protocol-mode", default="legacy", choices=["legacy", "protocol_fixed"])
     parser.add_argument("--class-attr-data-dir", default="class_attr_data_10")
     parser.add_argument("--seed", type=int, default=42, help="随机种子；用于测试集 loader 构建。")
     parser.add_argument(
@@ -229,7 +233,70 @@ def compute_classwise_metrics(labels, preds, n_classes=None):
     }
 
 
-def summarize_model(labels, preds, concept_correct, pair_df, model_name):
+def class_name_from_label(spec, label):
+    """把模型内部 0-based label 转成人类可读类别名。"""
+    if 0 <= label < len(spec.class_names):
+        return spec.class_names[label]
+    return ""
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def hash_int_list(values):
+    payload = ",".join(str(int(value)) for value in sorted(values))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_target_prediction_breakdown(labels, preds, pair_df, model_name, spec):
+    """
+    统计 selected target 类样本最终被预测到哪些类别。
+
+    target_base_confusion 只回答“是否错到对应 base 类”；这个 breakdown 用来进一步判断：
+    如果 target_to_base 已经下降但 target accuracy 仍低，剩余错误是否来自相近 target
+    类、同属视觉类，或其他非 base 类。
+    """
+    rows = []
+    for _, pair in pair_df.iterrows():
+        target_label = int(pair["target_label"])
+        base_label = int(pair["base_label"])
+        mask = labels == target_label
+        target_samples = int(mask.sum())
+        if target_samples == 0:
+            continue
+
+        pred_labels, pred_counts = np.unique(preds[mask], return_counts=True)
+        order = np.argsort(-pred_counts)
+        for rank, idx in enumerate(order, start=1):
+            pred_label = int(pred_labels[idx])
+            count = int(pred_counts[idx])
+            rows.append(
+                {
+                    "model": model_name,
+                    "pair_id": pair["pair_id"],
+                    "target_class_id": int(pair["target_class_id"]),
+                    "target_class_name": pair.get("target_class_name", class_name_from_label(spec, target_label)),
+                    "base_class_id": int(pair["base_class_id"]),
+                    "base_class_name": pair.get("base_class_name", class_name_from_label(spec, base_label)),
+                    "pred_rank": rank,
+                    "pred_class_id": pred_label + CLASS_ID_OFFSET,
+                    "pred_class_name": class_name_from_label(spec, pred_label),
+                    "count": count,
+                    "rate": count / target_samples,
+                    "target_samples": target_samples,
+                    "is_correct_target": pred_label == target_label,
+                    "is_pair_base": pred_label == base_label,
+                }
+            )
+    return rows
+
+
+def summarize_model(labels, preds, concept_correct, pair_df, model_name, spec, protocol_mode="legacy"):
     """
     汇总单个模型的整体指标、目标类指标和 target-base 混淆指标。
 
@@ -238,6 +305,10 @@ def summarize_model(labels, preds, concept_correct, pair_df, model_name):
     """
     target_labels = sorted(pair_df["target_label"].unique().tolist())
     base_labels = sorted(pair_df["base_label"].unique().tolist())
+    bases_by_target = {
+        int(target_label): sorted(set(group["base_label"].astype(int).tolist()))
+        for target_label, group in pair_df.groupby("target_label")
+    }
 
     overall_a_acc = float((preds == labels).mean())
     overall_c_acc = float(concept_correct.mean())
@@ -290,11 +361,89 @@ def summarize_model(labels, preds, concept_correct, pair_df, model_name):
                 "target_accuracy": correct / samples if samples > 0 else np.nan,
                 "target_pred_as_base": wrong_to_base,
                 "target_to_base_rate": wrong_to_base / samples if samples > 0 else np.nan,
+                "conditional_target_to_base_rate": (
+                    wrong_to_base / (samples - correct)
+                    if (samples - correct) > 0 else np.nan
+                ),
             }
         )
 
-    target_to_base_rate = (
+    legacy_pair_micro_target_to_base_rate = (
         target_to_base_wrong / target_pair_samples if target_pair_samples > 0 else np.nan
+    )
+    pair_rates = [
+        row["target_to_base_rate"]
+        for row in pair_rows
+        if not np.isnan(row["target_to_base_rate"])
+    ]
+    pair_conditional_rates = [
+        row["conditional_target_to_base_rate"]
+        for row in pair_rows
+        if not np.isnan(row["conditional_target_to_base_rate"])
+    ]
+
+    target_level_rates = []
+    target_level_conditional_rates = []
+    unique_target_samples = 0
+    unique_target_to_selected_base = 0
+    unique_target_errors = 0
+    unique_error_to_selected_base = 0
+    for target_label in target_labels:
+        mask = labels == target_label
+        samples = int(mask.sum())
+        if samples == 0:
+            continue
+        target_preds = preds[mask]
+        selected_bases = bases_by_target.get(int(target_label), [])
+        if selected_bases:
+            wrong_to_any_base = int(np.isin(target_preds, selected_bases).sum())
+        else:
+            wrong_to_any_base = 0
+        errors = int((target_preds != target_label).sum())
+        target_level_rates.append(wrong_to_any_base / samples)
+        if errors > 0:
+            target_level_conditional_rates.append(wrong_to_any_base / errors)
+        unique_target_samples += samples
+        unique_target_to_selected_base += wrong_to_any_base
+        unique_target_errors += errors
+        unique_error_to_selected_base += wrong_to_any_base
+
+    target_micro_target_to_base_rate = (
+        unique_target_to_selected_base / unique_target_samples
+        if unique_target_samples > 0 else np.nan
+    )
+    target_macro_target_to_base_rate = (
+        float(np.mean(target_level_rates)) if target_level_rates else np.nan
+    )
+    target_micro_conditional_target_to_base_rate = (
+        unique_error_to_selected_base / unique_target_errors
+        if unique_target_errors > 0 else np.nan
+    )
+    target_macro_conditional_target_to_base_rate = (
+        float(np.mean(target_level_conditional_rates))
+        if target_level_conditional_rates else np.nan
+    )
+    pair_macro_target_to_base_rate = (
+        float(np.mean(pair_rates)) if pair_rates else np.nan
+    )
+    pair_macro_conditional_target_to_base_rate = (
+        float(np.mean(pair_conditional_rates)) if pair_conditional_rates else np.nan
+    )
+    target_to_base_rate = (
+        legacy_pair_micro_target_to_base_rate
+        if protocol_mode == "legacy"
+        else target_micro_target_to_base_rate
+    )
+    conditional_target_to_base_rate = (
+        target_micro_conditional_target_to_base_rate
+        if protocol_mode == "protocol_fixed"
+        else (
+            target_to_base_wrong / max(target_pair_samples - sum(
+                int((preds[labels == int(row["target_label"])] == int(row["target_label"])).sum())
+                for _, row in pair_df.iterrows()
+            ), 1)
+            if target_pair_samples > 0 else np.nan
+        )
     )
 
     summary = {
@@ -307,6 +456,14 @@ def summarize_model(labels, preds, concept_correct, pair_df, model_name):
         "selected_target_acc": selected_target_acc,
         "selected_base_acc": selected_base_acc,
         "target_to_base_rate": target_to_base_rate,
+        "conditional_target_to_base_rate": conditional_target_to_base_rate,
+        "legacy_pair_micro_target_to_base_rate": legacy_pair_micro_target_to_base_rate,
+        "target_micro_target_to_base_rate": target_micro_target_to_base_rate,
+        "target_macro_target_to_base_rate": target_macro_target_to_base_rate,
+        "pair_macro_target_to_base_rate": pair_macro_target_to_base_rate,
+        "target_micro_conditional_target_to_base_rate": target_micro_conditional_target_to_base_rate,
+        "target_macro_conditional_target_to_base_rate": target_macro_conditional_target_to_base_rate,
+        "pair_macro_conditional_target_to_base_rate": pair_macro_conditional_target_to_base_rate,
         "target_samples": int(target_mask.sum()),
         "base_samples": int(base_mask.sum()),
     }
@@ -316,7 +473,9 @@ def summarize_model(labels, preds, concept_correct, pair_df, model_name):
         row["model"] = model_name
         class_rows.append(row)
 
-    return summary, target_rows, pair_rows, class_rows
+    breakdown_rows = build_target_prediction_breakdown(labels, preds, pair_df, model_name, spec)
+
+    return summary, target_rows, pair_rows, class_rows, breakdown_rows
 
 
 def format_delta(new_value, old_value):
@@ -343,6 +502,8 @@ if __name__ == "__main__":
     print(f"当前 baseline checkpoint: {CHECKPOINT_BASE}")
     print(f"当前 target-base pair 文件: {PAIR_CSV_PATH}")
     pair_df = load_target_base_pairs(PAIR_CSV_PATH)
+    pair_file_hash = file_sha256(PAIR_CSV_PATH)
+    target_set_hash = hash_int_list(pair_df["target_label"].unique().tolist())
     print(f"已读取 {len(pair_df)} 个 target-base pair，覆盖 {pair_df['target_label'].nunique()} 个目标类。")
 
     print("\n步骤 2: 正在准备标准测试数据集...")
@@ -356,12 +517,14 @@ if __name__ == "__main__":
         test_loader,
         max_batches=args.max_eval_batches,
     )
-    res_base, base_target_rows, base_pair_rows, base_class_rows = summarize_model(
+    res_base, base_target_rows, base_pair_rows, base_class_rows, base_breakdown_rows = summarize_model(
         base_labels,
         base_preds,
         base_concept_correct,
         pair_df,
         "SSCBM (Baseline)",
+        spec,
+        protocol_mode=args.protocol_mode,
     )
 
     print(f"\n步骤 4: 正在评估待比较模型 {args.candidate_name}...")
@@ -371,25 +534,65 @@ if __name__ == "__main__":
         test_loader,
         max_batches=args.max_eval_batches,
     )
-    res_candidate, candidate_target_rows, candidate_pair_rows, candidate_class_rows = summarize_model(
+    (
+        res_candidate,
+        candidate_target_rows,
+        candidate_pair_rows,
+        candidate_class_rows,
+        candidate_breakdown_rows,
+    ) = summarize_model(
         candidate_labels,
         candidate_preds,
         candidate_concept_correct,
         pair_df,
         args.candidate_name,
+        spec,
+        protocol_mode=args.protocol_mode,
     )
 
     # 将结果保存为 CSV，方便后续画表、画图和写论文。
+    for row in (res_base, res_candidate):
+        row["protocol_mode"] = args.protocol_mode
+        row["seed"] = args.seed
+        row["pair_file_hash"] = pair_file_hash
+        row["target_set_hash"] = target_set_hash
     summary_df = pd.DataFrame([res_base, res_candidate])
     target_df = pd.DataFrame(base_target_rows + candidate_target_rows)
     pair_eval_df = pd.DataFrame(base_pair_rows + candidate_pair_rows)
     classwise_df = pd.DataFrame(base_class_rows + candidate_class_rows)
+    breakdown_df = pd.DataFrame(base_breakdown_rows + candidate_breakdown_rows)
 
     summary_df.to_csv(os.path.join(args.save_dir, "model_summary.csv"), index=False)
     target_df.to_csv(os.path.join(args.save_dir, "target_class_accuracy.csv"), index=False)
     pair_eval_df.to_csv(os.path.join(args.save_dir, "target_base_confusion.csv"), index=False)
+    breakdown_df.to_csv(os.path.join(args.save_dir, "target_prediction_breakdown.csv"), index=False)
     classwise_df.to_csv(os.path.join(args.save_dir, "classwise_metrics.csv"), index=False)
     pair_df.to_csv(os.path.join(args.save_dir, "used_target_base_pairs.csv"), index=False)
+    metadata = {
+        "script": "step4_final_evaluation.py",
+        "dataset": spec.name,
+        "protocol_mode": args.protocol_mode,
+        "seed": args.seed,
+        "pair_csv": PAIR_CSV_PATH,
+        "pair_file_hash": pair_file_hash,
+        "target_set_hash": target_set_hash,
+        "baseline_checkpoint": CHECKPOINT_BASE,
+        "baseline_checkpoint_hash": file_sha256(CHECKPOINT_BASE) if os.path.exists(CHECKPOINT_BASE) else None,
+        "candidate_checkpoint": args.candidate_checkpoint,
+        "candidate_checkpoint_hash": (
+            file_sha256(args.candidate_checkpoint)
+            if os.path.exists(args.candidate_checkpoint) else None
+        ),
+        "class_attr_data_dir": args.class_attr_data_dir if spec.name == "CUB-200-2011" else None,
+        "t2b_definition": (
+            "legacy pair-micro denominator with possible repeated target samples"
+            if args.protocol_mode == "legacy"
+            else "target-micro denominator with each selected target sample counted once"
+        ),
+        "conditional_t2b_definition": "P(pred in selected base set | y is selected target, pred != y)",
+    }
+    with open(os.path.join(args.save_dir, "evaluation_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2, ensure_ascii=False)
 
     print("\n" + "=" * 70)
     print(f"实验结论：核心指标对比 (Baseline -> {args.candidate_name})")
@@ -433,6 +636,11 @@ if __name__ == "__main__":
         f"目标类错分为基座类比例 target_to_base_rate: "
         f"{res_base['target_to_base_rate']:.2%} -> {res_candidate['target_to_base_rate']:.2%} "
         f"(变化: {format_delta(res_candidate['target_to_base_rate'], res_base['target_to_base_rate'])})"
+    )
+    print(
+        f"条件式 T→B conditional_target_to_base_rate: "
+        f"{res_base['conditional_target_to_base_rate']:.2%} -> {res_candidate['conditional_target_to_base_rate']:.2%} "
+        f"(变化: {format_delta(res_candidate['conditional_target_to_base_rate'], res_base['conditional_target_to_base_rate'])})"
     )
     print("-" * 70)
     print(f"详细结果已保存到: {args.save_dir}/")

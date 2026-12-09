@@ -50,6 +50,10 @@ EXPLAIN_DIR="explainability_results/dcgfs_target_score_w015"
 BASE_PRESERVATION_WEIGHT="0.15"
 PAIR_SCORE_TARGET_WEIGHT="0.15"
 PAIR_SCORE_BASE_WEIGHT="0.05"
+PROTOCOL_MODE="${PROTOCOL_MODE:-legacy}"
+SOURCE_SPLIT="${SOURCE_SPLIT:-train}"
+CLASS_ATTR_DATA_DIR="${CLASS_ATTR_DATA_DIR:-class_attr_data_10}"
+SEED="${SEED:-42}"
 LOG_DIR="run_logs"
 
 mkdir -p "${LOG_DIR}"
@@ -81,7 +85,7 @@ print_main_outputs() {
   echo "Step2 合成数据:"
   echo "  ${GEN_DIR}/synthesized_metadata.csv"
   echo "  ${GEN_DIR}/feat_*.pt"
-  echo "  ${GEN_DIR}/synthesized_images/"
+  echo "  ${GEN_DIR}/synthesized_images/  # diagnostic visual proxies only"
   echo
   echo "Step3 训练后模型:"
   echo "  ${CHECKPOINT}"
@@ -109,12 +113,17 @@ run_main() {
   run_step "01_find_weak_classes" \
     "${PYTHON}" find_weak_classes.py
 
-  run_step "02_generate_mapping" \
-    "${PYTHON}" step1_generate_mapping.py
+	  run_step "02_generate_mapping" \
+	    "${PYTHON}" step1_generate_mapping.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --source-split "${SOURCE_SPLIT}" \
+	      --class-attr-data-dir "${CLASS_ATTR_DATA_DIR}" \
+	      --seed "${SEED}"
 
   run_step "03_synthesize_data_target_score_w015" \
-    "${PYTHON}" step2_synthesize_data.py \
-      --ablation-mode pair_topk_filter \
+	    "${PYTHON}" step2_synthesize_data.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --ablation-mode pair_topk_filter \
       --output-dir "${GEN_DIR}" \
       --pair-topk 500 \
       --pair-score-target-weight "${PAIR_SCORE_TARGET_WEIGHT}" \
@@ -127,16 +136,18 @@ run_main() {
       --num-samples 5
 
   run_step "05_train_target_score_w015" \
-    "${PYTHON}" step3_balance_training.py \
-      --method dcgfs \
+	    "${PYTHON}" step3_balance_training.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --method dcgfs \
       --gen-data-dir "${GEN_DIR}" \
       --output-checkpoint "${CHECKPOINT}" \
       --enable-base-preservation \
       --base-preservation-weight "${BASE_PRESERVATION_WEIGHT}"
 
   run_step "06_final_evaluation_target_score_w015" \
-    "${PYTHON}" step4_final_evaluation.py \
-      --candidate-checkpoint "${CHECKPOINT}" \
+	    "${PYTHON}" step4_final_evaluation.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --candidate-checkpoint "${CHECKPOINT}" \
       --candidate-name "D-CGFS target_score_w015" \
       --save-dir "${FINAL_DIR}"
 
@@ -155,8 +166,9 @@ run_resume() {
   echo "前提：${PAIR_CSV}、${AUX_DIR}/concept_region_mapping.csv 和 ${AUX_DIR}/base_sample_regions.csv 已存在。"
 
   run_step "03_synthesize_data_target_score_w015" \
-    "${PYTHON}" step2_synthesize_data.py \
-      --ablation-mode pair_topk_filter \
+	    "${PYTHON}" step2_synthesize_data.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --ablation-mode pair_topk_filter \
       --output-dir "${GEN_DIR}" \
       --pair-topk 500 \
       --pair-score-target-weight "${PAIR_SCORE_TARGET_WEIGHT}" \
@@ -169,16 +181,18 @@ run_resume() {
       --num-samples 5
 
   run_step "05_train_target_score_w015" \
-    "${PYTHON}" step3_balance_training.py \
-      --method dcgfs \
+	    "${PYTHON}" step3_balance_training.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --method dcgfs \
       --gen-data-dir "${GEN_DIR}" \
       --output-checkpoint "${CHECKPOINT}" \
       --enable-base-preservation \
       --base-preservation-weight "${BASE_PRESERVATION_WEIGHT}"
 
   run_step "06_final_evaluation_target_score_w015" \
-    "${PYTHON}" step4_final_evaluation.py \
-      --candidate-checkpoint "${CHECKPOINT}" \
+	    "${PYTHON}" step4_final_evaluation.py \
+	      --protocol-mode "${PROTOCOL_MODE}" \
+	      --candidate-checkpoint "${CHECKPOINT}" \
       --candidate-name "D-CGFS target_score_w015" \
       --save-dir "${FINAL_DIR}"
 

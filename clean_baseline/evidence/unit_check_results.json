@@ -1,0 +1,156 @@
+{
+  "status": "PASS",
+  "checks": 15,
+  "failures": 0,
+  "errors": 0,
+  "device": "cpu",
+  "optimizer_steps": 0,
+  "real_image_forwards": 0,
+  "test_split_reads": 0,
+  "observations": {
+    "neighbor": {
+      "reference_global": [
+        1,
+        4
+      ],
+      "query": 5,
+      "actual_local": [
+        1
+      ],
+      "original_concepts": [
+        [
+          1,
+          0
+        ]
+      ],
+      "corrected_global": [
+        4
+      ],
+      "corrected_concepts": [
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "backward_abs_gradient_sums": {
+      "pre_concept_model": 27.319582633674145,
+      "concept_context_generators": 0.1626374190673232,
+      "concept_prob_generators": 0.05071573192253709,
+      "fc": 0.6993751921691,
+      "c2y_model": 0.20085794478654861
+    },
+    "bce_weights": {
+      "original_full_gt": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "corrected_labeled_only": [
+        1.0,
+        1.0
+      ]
+    },
+    "mixed_k3_loss": {
+      "original": 1.4721142053604126,
+      "corrected": 1.473546028137207
+    },
+    "empty_labeled_subset": {
+      "original": "NaN",
+      "corrected": "finite; labeled loss = 0"
+    },
+    "normalization": {
+      "positive": {
+        "original": [
+          [
+            0.3333333432674408,
+            0.3333333432674408
+          ]
+        ],
+        "corrected": [
+          [
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "negative": {
+        "original": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "corrected": [
+          [
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "mixed": {
+        "original": [
+          [
+            0.2222222238779068,
+            0.2777777910232544
+          ]
+        ],
+        "corrected": [
+          [
+            0.6666666865348816,
+            0.8333333730697632
+          ]
+        ]
+      }
+    },
+    "manual_objective": {
+      "task": 0.1733151525259018,
+      "labeled": 0.2899092435836792,
+      "original_unlabeled": 0.760932445526123,
+      "corrected_unlabeled": 0.7118398547172546,
+      "original_total": 0.5393176674842834,
+      "corrected_total": 0.5344083905220032
+    },
+    "permission_mask": {
+      "original": [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ],
+      "corrected": [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    }
+  },
+  "versions": {
+    "torch": "2.11.0+cu130",
+    "numpy": "1.26.4"
+  }
+}

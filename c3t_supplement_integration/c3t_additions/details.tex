@@ -1,0 +1,24 @@
+Tables~\ref{tab:c3t-add-task-seeds}, \ref{tab:c3t-add-polarity-pairs}
+and~\ref{tab:c3t-add-gain-pairs} follow FT0--FT3 through each prespecified
+paired comparison. The partition numbers denote the nested validation
+masks. Table~\ref{tab:c3t-add-training} uses training images with their
+own B rivals. The CDFs in Fig.~\ref{fig:c3t-add-geometry} use validation
+triples. Figures~\ref{fig:c3t-add-overview} and~\ref{fig:c3t-add-paired}
+show individual seeds on the original validation set.
+
+Table~\ref{tab:c3t-add-secondary} reports pre, post and change in task
+macro-F1 and balanced accuracy at every intervention budget. Macro-F1
+uses 200 task classes with zero division set to zero. Balanced accuracy
+averages recall over classes represented in the evaluated group. The
+machine-readable companion contains the absolute and paired seed rows,
+the complete subgroup tables with their support, and both CPU and
+historical GPU baselines. In a stratum with an empty denominator the
+corresponding rate is undefined.
+
+\input{c3t_additions/tables/task-seeds}
+\input{c3t_additions/tables/polarity-pairs}
+\input{c3t_additions/tables/training}
+\input{c3t_additions/tables/subgroups}
+\input{c3t_additions/tables/gain-pairs}
+\input{c3t_additions/tables/secondary}
+\input{c3t_additions/tables/strata}

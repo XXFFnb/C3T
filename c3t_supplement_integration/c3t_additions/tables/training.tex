@@ -1,0 +1,23 @@
+% Data: cub_heldout_polarity/runs/stagea0_ft0123/summary.csv
+\begin{table*}[tp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+B rivals & Method & \(R_{\rm sign}\) (\%) & \(R_{\rm align}\) & Valid norm & Strict violations (\%) \\
+\midrule
+1 & B & \(83.087\pm0.178\) & \(0.2119\pm0.0020\) & \(8.270\pm0.037\) & \(16.913\pm0.178\) \\
+1 & C & \(82.932\pm0.237\) & \(0.2110\pm0.0016\) & \(8.364\pm0.027\) & \(17.068\pm0.237\) \\
+1 & D & \(95.107\pm0.158\) & \(0.3602\pm0.0052\) & \(12.356\pm0.243\) & \(4.893\pm0.158\) \\
+1 & M & \(93.948\pm0.123\) & \(0.3364\pm0.0009\) & \(12.345\pm0.231\) & \(6.052\pm0.123\) \\
+\midrule
+3 & B & \(82.545\pm0.203\) & \(0.2059\pm0.0014\) & \(8.302\pm0.030\) & \(17.455\pm0.203\) \\
+3 & C & \(82.309\pm0.178\) & \(0.2048\pm0.0011\) & \(8.396\pm0.025\) & \(17.691\pm0.178\) \\
+3 & D & \(91.261\pm0.362\) & \(0.3041\pm0.0045\) & \(12.115\pm0.228\) & \(8.739\pm0.362\) \\
+3 & M & \(92.616\pm0.168\) & \(0.3146\pm0.0010\) & \(12.285\pm0.224\) & \(7.384\pm0.168\) \\
+\bottomrule
+\end{tabular}
+\caption{In-sample TRAIN-L600 control. All methods share rivals selected from the same-seed B logits on the training images. Validation results use different triples.}
+\label{tab:c3t-add-training}
+\end{table*}

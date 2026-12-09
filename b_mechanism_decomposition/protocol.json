@@ -1,0 +1,98 @@
+{
+  "protocol": "frozen-dino-adapter-B-native-mechanism-decomposition-seed0-VAL-v1",
+  "model_name": "DINO_ADAPTER_B_EXISTING_EPOCH20",
+  "stagea_seed": 0,
+  "finetune_seed": 0,
+  "checkpoint": "dino_sscbe/runs/seed0/B/model_epoch20.pt",
+  "checkpoint_sha256": "39600ff064b927fce36dfdbac6cdbd7327794b8c584d8d31c50a072fa2062eb7",
+  "checkpoint_protocol": "dino-sscbe-cub-seed0-fixed-v1",
+  "B_training_audit": "dino_sscbe/runs/seed0/B/training_audit.json",
+  "B_training_audit_sha256": "1fcd5c63c9c8a8a17446f83d1b8b1c621dee74e28ab4815d8f7be196694af6d0",
+  "B_run": "dino_sscbe/runs/seed0",
+  "B_config": "dino_sscbe/protocol.json",
+  "batch_size": 64,
+  "split": "VAL",
+  "images": 1198,
+  "classes": 200,
+  "concepts": 112,
+  "embedding_size": 32,
+  "TRAIN_identity_manifest": "dino_sscbe/runs/seed0/TRAIN_manifest.csv",
+  "TRAIN_identity_manifest_sha256": "aa54d65d439f709efdc719b591fbd2eec4ba0205e54596871156c5cc1f5e06bd",
+  "TRAIN_manifest_use": "metadata for class mapping and inherited duplicate audit only; no TRAIN images, pickle or concept GT",
+  "VAL_CLS_cache": "dino_sscbe/runs/seed0/evaluation/VAL_DINO_features.npz",
+  "VAL_CLS_cache_sha256": "5880a7c9391277eca11c882b5d94191b7c4ed4a627223e220ac361670929cdc1",
+  "VAL_CLS_audit": "dino_sscbe/runs/seed0/evaluation/VAL_DINO_cache_audit.json",
+  "original_B_predictions": "dino_sscbe/runs/seed0/evaluation/VAL_predictions.npz",
+  "original_B_metrics": "dino_sscbe/runs/seed0/evaluation/metrics.csv",
+  "original_B_evaluation_audit": "dino_sscbe/runs/seed0/evaluation/evaluation_audit.json",
+  "conditions": {
+    "A": {
+      "p": "R",
+      "contexts": "R",
+      "meaning": "B model zero-residual branch, NOT separately trained F0"
+    },
+    "B": {
+      "p": "F",
+      "contexts": "R",
+      "meaning": "probability swap only; label B is a condition, not a second model"
+    },
+    "C": {
+      "p": "R",
+      "contexts": "F",
+      "meaning": "positive AND negative context swap"
+    },
+    "D": {
+      "p": "F",
+      "contexts": "F",
+      "meaning": "complete original DINO-Adapter B"
+    }
+  },
+  "formula": "z=p*positive+(1-p)*negative using loaded core.compute_concept_embedding; logits=unchanged core.c2y",
+  "symmetric_decomposition": {
+    "probability": "0.5*((B-A)+(D-C))",
+    "contexts": "0.5*((C-A)+(D-B))",
+    "interaction": "D-B-C+A",
+    "conservation": "probability+contexts=D-A; interaction already half allocated to each, never added again",
+    "exact_embedding_cross_term": "(pF-pR)*((positiveF-positiveR)-(negativeF-negativeR))",
+    "primary_continuous_scalar": "true-class minus A-branch strongest nontrue class logit; rival fixed across A/B/C/D",
+    "metric_scale": "Overall/Macro_F1/Balanced decompositions are descriptive nonlinear metric contrasts, not independent causal effects"
+  },
+  "concept_GT": "VAL112 preprocessed class-level proxy, reporting only; no raw image-level GT/Oracle claims",
+  "parameter_updates": 0,
+  "model_eval": true,
+  "torch_no_grad": true,
+  "BN_updates": 0,
+  "TEST_access": false,
+  "TRAIN_images_or_pickle_access": false,
+  "optimizer_created": false,
+  "no_new_DINO_forward": true,
+  "no_new_hyperparameter_or_model_selection": true,
+  "known_overlap": {
+    "TRAIN_image_id": "3340",
+    "VAL_image_id": "3310",
+    "class_id": 57,
+    "image_sha256": "96c64ec1d30fa7071f3809feea6caadd89b941ea5cbcde7133af4c89e27583a4",
+    "full_VAL1198_primary": true,
+    "exclude_VAL3310_sensitivity": true
+  },
+  "expected_original_B_Overall": 0.7554257095158597,
+  "source_pins": {
+    "concept_consistent_reweight/native.py": "90ae8cc97e1a220dc01d54f4413190a0b256c7801d508afc2556e51b2d834740",
+    "concept_consistent_reweight/data.py": "36827b68790d51623c84965d36fa045bd49e98a791f94f22dc1d95328774ce10",
+    "concept_consistent_reweight/run.py": "8ac8742e8ab248e0111e1e058a0a6ed948cdc8406a091b9cbc4548f461ac6081",
+    "concept_consistent_reweight/audit.py": "1a7aca931a1c4bef6bd795a4221044c02cbeb1c3d594ed4d379efcb07638a1d3",
+    "concept_consistent_reweight/evaluation.py": "b5ab8bb934a562b7903588856d54f9ed443c179bc798efbf01ec6935208be1fb",
+    "concept_consistent_reweight/reference/F0_protocol.json": "496dd3184b311ffb50828c94eddce5b73bb526e0b939562a691656f16c7aa753",
+    "models/sscbm.py": "b392ce469babdc23f73e6d5a4d9d29badb8ce7a20966dc5d1e57ef5ef8a06bac",
+    "models/cbm.py": "b146fcf94803bf7612b5404a2982a7455ccda1b2db7a7011c4da0e4f88a59d3e",
+    "clean_baseline/sscbm.py": "8614a9d8cafd359401611c0a197c72e81ba1c0ccdf6c431d93072e4a959db924",
+    "clean_baseline/cub.py": "72cf9ab49cf1175d4fa8486ee55ef1d6323a877b5e32812efb3490305d674f44",
+    "data/cub_loader.py": "53d5d9245f580d10f1e89651c7f9727db14b1192fc8a8480af2fcae4895385f0",
+    "train/utils.py": "c9339ad0aded2f24008906945456e6eaf02378ae36423fd13e2d710d14664411",
+    "utils.py": "d9de9b9e434773f4834f3902ff736c1b739c1b951c2ddd16cb7fed2ea19b0756",
+    "cem/cem/metrics/accs.py": "09a0719c75f3db4dbc20f82468273f80aaca3a963d6495a67152d35ecd85d358",
+    "rced/method.py": "11e8cf4e1a4f02b7832199a4270de63b6b7261e15db1b56564a4ed742d3e378d",
+    "dino_sscbe/method.py": "79cacffde0a402b31b45a0e76dd599fbbb07ca40c2998cad76524ddf827beba6",
+    "dino_sscbe/protocol.json": "90fdc9ef63f9271032022926b95186224a112d575c2451dcbd824d958470ce44"
+  }
+}

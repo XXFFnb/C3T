@@ -24,11 +24,13 @@
 import torch
 import os
 import argparse
+import json
 import pandas as pd
 import numpy as np
 from PIL import Image
-from torchvision import transforms
 from dataset_specs import build_sscbm, load_dataset_config, load_dataset_spec
+from data.split_manifest import get_split_samples, samples_by_class, write_manifest_csv
+from data.transforms import build_model_transform, describe_transform
 
 # --- 1. 全局配置 ---
 # CUB 数据集根目录
@@ -47,12 +49,16 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 CURRENT_SPEC = None
 IMAGE_SUBDIR = "images"
 
-# 图像预处理：必须与训练 SSCBM 时所用的预处理保持完全一致
-transform = transforms.Compose([
-    transforms.Resize((299, 299)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-])
+# Legacy default preserves the original AAAI-27 Step1 preprocessing.
+transform = build_model_transform("CUB-200-2011", protocol_mode="legacy")
+PROTOCOL_MODE = "legacy"
+SOURCE_SPLIT = "train"
+CLASS_ATTR_DATA_DIR = "class_attr_data_10"
+CURRENT_SEED = 42
+CURRENT_SPLIT_SAMPLES = None
+MASK_MODE = "legacy"
+MASK_QUANTILE = 0.80
+LEGACY_HEATMAP_THRESHOLD = 0.6
 
 
 def get_cub_images_by_class(class_id):
@@ -139,7 +145,19 @@ def get_7pt_images_by_class(class_id):
     return sorted(image_paths)
 
 
+def get_protocol_fixed_images_by_class(class_id):
+    if CURRENT_SPLIT_SAMPLES is None:
+        raise RuntimeError("CURRENT_SPLIT_SAMPLES is not initialized.")
+    return samples_by_class(
+        CURRENT_SPLIT_SAMPLES,
+        class_id=class_id,
+        class_id_base=CURRENT_SPEC.class_id_base,
+    )
+
+
 def get_images_by_class(class_id):
+    if PROTOCOL_MODE == "protocol_fixed":
+        return get_protocol_fixed_images_by_class(class_id)
     if CURRENT_SPEC.name == "CUB-200-2011":
         return get_cub_images_by_class(class_id)
     if CURRENT_SPEC.name == "AwA2":
@@ -149,6 +167,40 @@ def get_images_by_class(class_id):
     if CURRENT_SPEC.name == "7pt":
         return get_7pt_images_by_class(class_id)
     raise ValueError(f"不支持的数据集: {CURRENT_SPEC.name}")
+
+
+def robust_normalize_heatmap(heatmap, low=5, high=95, eps=1e-12):
+    h = heatmap.astype(np.float32)
+    lo = np.percentile(h, low)
+    hi = np.percentile(h, high)
+    return np.clip((h - lo) / (hi - lo + eps), 0.0, 1.0)
+
+
+def resize_normalized_heatmap(heatmap, size):
+    heatmap_img = Image.fromarray(heatmap.astype(np.float32), mode="F")
+    heatmap_img = heatmap_img.resize(size, Image.Resampling.BILINEAR)
+    return np.clip(np.array(heatmap_img, dtype=np.float32), 0.0, 1.0)
+
+
+def compute_heatmap_mask(selected_heatmaps, raw_img_size):
+    if MASK_MODE == "legacy":
+        combined_heatmap = np.max(selected_heatmaps, axis=0)
+        combined_heatmap_img = Image.fromarray((combined_heatmap * 255).astype(np.uint8), mode='L')
+        combined_heatmap_img = combined_heatmap_img.resize(raw_img_size, Image.Resampling.BILINEAR)
+        combined_heatmap_resized = np.array(combined_heatmap_img) / 255.0
+        threshold = LEGACY_HEATMAP_THRESHOLD
+        mask = (combined_heatmap_resized > threshold).astype(np.uint8) * 255
+        return combined_heatmap, combined_heatmap_resized, mask, threshold
+
+    if MASK_MODE != "robust_quantile":
+        raise ValueError(f"未知 mask_mode: {MASK_MODE}")
+
+    normalized = np.stack([robust_normalize_heatmap(h) for h in selected_heatmaps], axis=0)
+    combined_heatmap = np.max(normalized, axis=0)
+    combined_heatmap_resized = resize_normalized_heatmap(combined_heatmap, raw_img_size)
+    threshold = float(np.quantile(combined_heatmap_resized.reshape(-1), MASK_QUANTILE))
+    mask = (combined_heatmap_resized >= threshold).astype(np.uint8) * 255
+    return combined_heatmap, combined_heatmap_resized, mask, threshold
 
 
 def get_image_subdir(spec_name):
@@ -242,6 +294,8 @@ def process_images(
         discriminative_concepts,
         target_concept_proto,
         base_concept_proto,
+        response_stats,
+        mask_stats,
 ):
     """
     核心处理函数：为一批图像生成并保存其对应的概念区域掩码。
@@ -259,7 +313,16 @@ def process_images(
         base_concept_proto (str): 当前 pair 的基座类概念原型。
     """
     print(f"  正在处理类别 ID: {class_id} ({prefix}), 共 {len(image_paths)} 张图片...")
-    for img_rel_path in image_paths:
+    for img_entry in image_paths:
+        if isinstance(img_entry, dict):
+            img_rel_path = str(img_entry["image_path"])
+            sample_id = str(img_entry["sample_id"])
+            source_split = str(img_entry["split"])
+        else:
+            img_rel_path = str(img_entry)
+            sample_id = img_rel_path
+            source_split = "legacy_all"
+
         img_full_path = os.path.join(DATA_ROOT, IMAGE_SUBDIR, img_rel_path)
         raw_img = Image.open(img_full_path).convert('RGB')
         input_tensor = transform(raw_img).unsqueeze(0).to(DEVICE)
@@ -276,16 +339,10 @@ def process_images(
         # 旧做法是 np.max(heatmaps_np, axis=0)，会得到任意概念强响应区域；
         # 新做法是 max_{k in D} H_k(i,j)，强调目标类相对于基座类更强的概念区域。
         selected_heatmaps = heatmaps_np[discriminative_concepts]
-        combined_heatmap = np.max(selected_heatmaps, axis=0)
-        
-        # 3. 将低分辨率的热图上采样到原始图像尺寸，以便后续可能的可视化或精确操作。
-        combined_heatmap_img = Image.fromarray((combined_heatmap * 255).astype(np.uint8), mode='L')
-        combined_heatmap_img = combined_heatmap_img.resize(raw_img.size, Image.Resampling.BILINEAR)
-        combined_heatmap_resized = np.array(combined_heatmap_img) / 255.0
-
-        # 4. 二值化处理，生成最终的区域掩码。
-        # 阈值 (如 0.6) 是一个超参数，用于判断多大的激活强度才算“显著”。
-        mask = (combined_heatmap_resized > 0.6).astype(np.uint8) * 255
+        combined_heatmap, combined_heatmap_resized, mask, threshold = compute_heatmap_mask(
+            selected_heatmaps,
+            raw_img.size,
+        )
 
         # 5. 保存掩码图片，并记录映射关系。
         # 文件名加入 pair_id，避免多个 pair 中不同类别图片同名时互相覆盖。
@@ -302,9 +359,48 @@ def process_images(
             "class": class_id,
             "target_class": target_class_id,
             "base_class": base_class_id,
+            "sample_id": sample_id,
+            "source_split": source_split,
+            "protocol_mode": PROTOCOL_MODE,
+            "mask_mode": MASK_MODE,
             "discriminative_concepts": ";".join(str(idx) for idx in discriminative_concepts),
             "target_concept_proto": target_concept_proto,
             "base_concept_proto": base_concept_proto,
+        })
+
+        raw_values = selected_heatmaps.reshape(-1)
+        resized_values = combined_heatmap_resized.reshape(-1)
+        response_stats.append({
+            "pair_id": pair_id,
+            "prefix": prefix,
+            "class": class_id,
+            "img_path": img_rel_path,
+            "sample_id": sample_id,
+            "protocol_mode": PROTOCOL_MODE,
+            "mask_mode": MASK_MODE,
+            "raw_min": float(np.min(raw_values)),
+            "raw_max": float(np.max(raw_values)),
+            "raw_q05": float(np.percentile(raw_values, 5)),
+            "raw_q50": float(np.percentile(raw_values, 50)),
+            "raw_q95": float(np.percentile(raw_values, 95)),
+            "combined_min": float(np.min(resized_values)),
+            "combined_max": float(np.max(resized_values)),
+            "combined_q05": float(np.percentile(resized_values, 5)),
+            "combined_q50": float(np.percentile(resized_values, 50)),
+            "combined_q95": float(np.percentile(resized_values, 95)),
+        })
+        mask_stats.append({
+            "pair_id": pair_id,
+            "prefix": prefix,
+            "class": class_id,
+            "img_path": img_rel_path,
+            "sample_id": sample_id,
+            "protocol_mode": PROTOCOL_MODE,
+            "mask_mode": MASK_MODE,
+            "threshold": float(threshold),
+            "mask_area_ratio": float((mask > 0).mean()),
+            "mask_pixels": int((mask > 0).sum()),
+            "image_pixels": int(mask.size),
         })
 
 
@@ -312,8 +408,19 @@ def process_images(
 def generate_metadata():
     """主函数：执行整个映射文件生成流程。"""
     global CURRENT_SPEC, DATA_ROOT, CHECKPOINT_PATH, SAVE_DIR, PAIR_CSV_PATH, IMAGE_SUBDIR
+    global PROTOCOL_MODE, SOURCE_SPLIT, CLASS_ATTR_DATA_DIR, CURRENT_SEED, CURRENT_SPLIT_SAMPLES
+    global MASK_MODE, MASK_QUANTILE, LEGACY_HEATMAP_THRESHOLD, transform
 
     args = parse_args()
+    PROTOCOL_MODE = args.protocol_mode
+    SOURCE_SPLIT = args.source_split
+    CLASS_ATTR_DATA_DIR = args.class_attr_data_dir
+    CURRENT_SEED = args.seed
+    MASK_MODE = args.mask_mode
+    if MASK_MODE == "auto":
+        MASK_MODE = "legacy" if PROTOCOL_MODE == "legacy" else "robust_quantile"
+    MASK_QUANTILE = args.mask_quantile
+    LEGACY_HEATMAP_THRESHOLD = args.legacy_heatmap_threshold
     CURRENT_SPEC = load_dataset_spec(
         dataset=args.dataset,
         checkpoint_path=args.checkpoint,
@@ -326,6 +433,27 @@ def generate_metadata():
     PAIR_CSV_PATH = args.pair_csv or os.path.join(SAVE_DIR, "target_base_pairs.csv")
     IMAGE_SUBDIR = get_image_subdir(CURRENT_SPEC.name)
     os.makedirs(os.path.join(SAVE_DIR, "masks"), exist_ok=True)
+    transform = build_model_transform(
+        CURRENT_SPEC.name,
+        split="eval",
+        protocol_mode=PROTOCOL_MODE,
+        deterministic=True,
+    )
+
+    if PROTOCOL_MODE == "protocol_fixed":
+        CURRENT_SPLIT_SAMPLES = get_split_samples(
+            dataset=CURRENT_SPEC.name,
+            root_dir=DATA_ROOT,
+            split=SOURCE_SPLIT,
+            seed=CURRENT_SEED,
+            class_attr_data_dir=CLASS_ATTR_DATA_DIR,
+        )
+        write_manifest_csv(
+            CURRENT_SPLIT_SAMPLES,
+            os.path.join(SAVE_DIR, f"{SOURCE_SPLIT}_split_manifest.csv"),
+        )
+    else:
+        CURRENT_SPLIT_SAMPLES = None
 
     # 1. 初始化并加载预训练的 SSCBM 模型
     # 这里的模型参数 (n_concepts, emb_size, c_extractor_arch) 必须与训练时完全一致。
@@ -333,12 +461,17 @@ def generate_metadata():
     print(f"当前数据集: {CURRENT_SPEC.name}")
     print(f"当前 checkpoint: {CHECKPOINT_PATH}")
     print(f"输出目录: {SAVE_DIR}")
+    print(f"protocol_mode: {PROTOCOL_MODE}, mask_mode: {MASK_MODE}")
+    if PROTOCOL_MODE == "protocol_fixed":
+        print(f"source_split: {SOURCE_SPLIT}, source_samples: {len(CURRENT_SPLIT_SAMPLES)}")
     model = build_sscbm(CURRENT_SPEC, DEVICE)
     print("SSCBM 模型加载成功。")
 
     # 用于存储最终 CSV 数据的列表
     concept_mapping = []
     base_mapping = []
+    response_stats = []
+    mask_stats = []
 
     # 2. 获取目标类-基座类配对
     print("\n步骤 2: 正在读取目标类-基座类配对...")
@@ -370,18 +503,55 @@ def generate_metadata():
         process_images(
             model, target_images, target_class_id, concept_mapping, "target",
             pair_id, target_class_id, base_class_id, discriminative_concepts,
-            target_concept_proto, base_concept_proto,
+            target_concept_proto, base_concept_proto, response_stats, mask_stats,
         )
         process_images(
             model, base_images, base_class_id, base_mapping, "base",
             pair_id, target_class_id, base_class_id, discriminative_concepts,
-            target_concept_proto, base_concept_proto,
+            target_concept_proto, base_concept_proto, response_stats, mask_stats,
         )
 
     # 4. 将记录的映射关系导出为 CSV 文件
     print("\n步骤 4: 正在将映射关系导出为 CSV 文件...")
     pd.DataFrame(concept_mapping).to_csv(os.path.join(SAVE_DIR, "concept_region_mapping.csv"), index=False)
     pd.DataFrame(base_mapping).to_csv(os.path.join(SAVE_DIR, "base_sample_regions.csv"), index=False)
+    pd.DataFrame(response_stats).to_csv(os.path.join(SAVE_DIR, "response_stats.csv"), index=False)
+    pd.DataFrame(mask_stats).to_csv(os.path.join(SAVE_DIR, "mask_stats.csv"), index=False)
+
+    config_log = {
+        "script": "step1_generate_mapping.py",
+        "dataset": CURRENT_SPEC.name,
+        "protocol_mode": PROTOCOL_MODE,
+        "source_split": SOURCE_SPLIT if PROTOCOL_MODE == "protocol_fixed" else "legacy_all",
+        "class_attr_data_dir": CLASS_ATTR_DATA_DIR if CURRENT_SPEC.name == "CUB-200-2011" else None,
+        "seed": CURRENT_SEED,
+        "mask_mode": MASK_MODE,
+        "mask_quantile": MASK_QUANTILE,
+        "legacy_heatmap_threshold": LEGACY_HEATMAP_THRESHOLD,
+        "pair_csv": PAIR_CSV_PATH,
+        "checkpoint": CHECKPOINT_PATH,
+        "transform": describe_transform(
+            CURRENT_SPEC.name,
+            split="eval",
+            protocol_mode=PROTOCOL_MODE,
+            deterministic=True,
+        ),
+    }
+    with open(os.path.join(SAVE_DIR, "step1_protocol_config.json"), "w", encoding="utf-8") as f:
+        json.dump(config_log, f, indent=2, ensure_ascii=False)
+
+    if PROTOCOL_MODE == "protocol_fixed" and not args.skip_leakage_check:
+        print("\n步骤 5: 正在运行 split leakage checker...")
+        from analysis.check_split_leakage import check_aux_dir
+        report = check_aux_dir(
+            dataset=CURRENT_SPEC.name,
+            aux_dir=SAVE_DIR,
+            split=SOURCE_SPLIT,
+            seed=CURRENT_SEED,
+            class_attr_data_dir=CLASS_ATTR_DATA_DIR,
+            output_json=os.path.join(SAVE_DIR, "split_leakage_report.json"),
+        )
+        print(f"split leakage check passed: {report['passed']}")
     print(f"\n成功！步骤 1 完成。辅助映射文件已生成在: {SAVE_DIR}")
 
 
@@ -392,6 +562,14 @@ def parse_args():
     parser.add_argument("--save-dir", default=None, help="辅助映射输出目录；不填使用数据集默认目录。")
     parser.add_argument("--pair-csv", default=None, help="target_base_pairs.csv 路径；不填使用 save-dir 下默认文件。")
     parser.add_argument("--max-images-per-class", type=int, default=0, help="调试用：每个类别最多处理多少张图；0 表示全部。")
+    parser.add_argument("--protocol-mode", default="legacy", choices=["legacy", "protocol_fixed"])
+    parser.add_argument("--source-split", default="train", choices=["train", "val", "test"])
+    parser.add_argument("--class-attr-data-dir", default="class_attr_data_10")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--mask-mode", default="auto", choices=["auto", "legacy", "robust_quantile"])
+    parser.add_argument("--mask-quantile", type=float, default=0.80)
+    parser.add_argument("--legacy-heatmap-threshold", type=float, default=0.6)
+    parser.add_argument("--skip-leakage-check", action="store_true")
     return parser.parse_args()
 
 

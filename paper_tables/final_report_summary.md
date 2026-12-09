@@ -49,6 +49,131 @@ synthesis mechanism.
 | Feature mixup | 66.69 | 66.65 | 66.87 | 3.33 | 57.14 | 68.38 | 15.00 | 88.92 |
 | D-CGFS target_score_w015 | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
 
+## Strong Baseline Combination
+
+These rows test whether D-CGFS can absorb the strongest imbalance-learning losses
+instead of only comparing against them externally.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS target_score_w015 | done | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
+| D-CGFS + class-balanced loss | done | 66.17 | 66.15 | 66.31 | 0.00 | 34.29 | 82.91 | 40.00 | 89.61 |
+| D-CGFS + target-class weight 1.5 | done | 66.40 | 66.46 | 66.54 | 0.00 | 35.71 | 81.20 | 39.29 | 89.67 |
+| D-CGFS + target-class weight 2.0 | done | 66.26 | 66.30 | 66.41 | 0.00 | 37.86 | 80.34 | 37.86 | 89.61 |
+| D-CGFS + target-class weight 2.5 | done | 66.36 | 66.39 | 66.50 | 0.00 | 40.00 | 79.49 | 35.71 | 89.67 |
+
+## Target/Base Tradeoff Sweep
+
+These rows relax base preservation and/or increase synthetic supervision to test
+whether D-CGFS can approach reweighting's target recovery while retaining better
+selected-base accuracy.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS main | done | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
+| D-CGFS tradeoff bp0 sw0.75 | done | 66.64 | 66.73 | 66.78 | 13.33 | 41.43 | 75.21 | 25.00 | 89.60 |
+| D-CGFS tradeoff bp0 sw1.0 | done | 66.45 | 66.49 | 66.61 | 10.00 | 40.71 | 74.36 | 25.71 | 89.64 |
+| D-CGFS tradeoff bp0.05 sw0.75 | done | 66.05 | 66.02 | 66.16 | 3.33 | 34.29 | 76.07 | 37.14 | 89.62 |
+| D-CGFS tradeoff bp0.05 sw1.0 | done | 66.26 | 66.26 | 66.39 | 3.33 | 35.71 | 76.92 | 35.71 | 89.59 |
+| D-CGFS tradeoff bp0.10 sw0.75 | done | 66.02 | 66.00 | 66.15 | 0.00 | 33.57 | 79.49 | 37.86 | 89.64 |
+| D-CGFS tradeoff bp0.10 sw1.0 | done | 66.09 | 66.11 | 66.22 | 0.00 | 32.86 | 79.49 | 37.86 | 89.62 |
+
+## Target-Push V2 Diagnostics
+
+These rows test whether D-CGFS is limited by the synthetic task-concept path:
+teacher consistency is disabled, and predicted-disc variants allow task-loss
+gradients through synthetic concept probabilities.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS main | done | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
+| D-CGFS target-push v2 target-disc | done | 67.19 | 67.28 | 67.29 | 13.33 | 52.86 | 72.65 | 12.14 | 89.55 |
+| D-CGFS target-push v2 pred-disc-grad | done | 67.10 | 67.20 | 67.22 | 13.33 | 50.00 | 70.09 | 13.57 | 89.58 |
+| D-CGFS target-push v2 target-disc + CB | done | 67.26 | 67.40 | 67.37 | 10.00 | 50.71 | 73.50 | 13.57 | 89.61 |
+| D-CGFS target-push v2 pred-disc-grad + CB | done | 66.98 | 67.14 | 67.09 | 6.67 | 52.86 | 68.38 | 12.14 | 89.58 |
+
+## Target-Push V3 Diagnostics
+
+These rows regenerate synthetic features with aligned pooling and target-aware
+step2 scoring, then train with the strongest target-push v2 loss configuration.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS main | done | 65.65 | 65.65 | 65.72 | 10.00 | 42.86 | 77.78 | 20.71 | 89.49 |
+| D-CGFS target-push v2 target-disc + CB | done | 67.26 | 67.40 | 67.37 | 10.00 | 50.71 | 73.50 | 13.57 | 89.61 |
+| D-CGFS target-push v3 aligned target-disc synth + CB | done | 66.88 | 67.01 | 67.01 | 10.00 | 52.86 | 70.94 | 11.43 | 89.60 |
+| D-CGFS target-push v3 aligned pred-disc synth + CB | done | 67.02 | 67.16 | 67.11 | 16.67 | 54.29 | 70.94 | 10.71 | 89.54 |
+
+## Target-Push V4 Diagnostics
+
+These rows reuse the best v3 synthetic feature set and only sweep step3
+target-directed loss variants.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS target-push v3 aligned pred-disc synth + CB | done | 67.02 | 67.16 | 67.11 | 16.67 | 54.29 | 70.94 | 10.71 | 89.54 |
+| D-CGFS target-push v4 pred-disc-grad + CB | done | 67.14 | 67.20 | 67.24 | 10.00 | 49.29 | 71.79 | 13.57 | 89.58 |
+| D-CGFS target-push v4 target-disc + TW1.5 | done | 67.03 | 67.14 | 67.12 | 13.33 | 50.71 | 71.79 | 12.14 | 89.55 |
+| D-CGFS target-push v4 target-disc + TW2.0 | done | 67.10 | 67.23 | 67.24 | 10.00 | 53.57 | 70.94 | 11.43 | 89.52 |
+| D-CGFS target-push v4 pred-disc-grad + TW2.0 | done | 67.29 | 67.37 | 67.37 | 3.33 | 55.00 | 70.09 | 9.29 | 89.53 |
+
+## Target-Push V5 Diagnostics
+
+These rows regenerate synthetic features with stricter pair-topk and higher
+target score weight, then train with the best v4 target-directed recipe.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS target-push v4 pred-disc-grad + TW2.0 | done | 67.29 | 67.37 | 67.37 | 3.33 | 55.00 | 70.09 | 9.29 | 89.53 |
+| D-CGFS target-push v5 topk=300 target_w=0.2 | done | 67.00 | 67.04 | 67.10 | 10.00 | 55.00 | 69.23 | 9.29 | 89.61 |
+| D-CGFS target-push v5 topk=300 target_w=0.3 | done | 67.14 | 67.16 | 67.21 | 6.67 | 52.14 | 66.67 | 9.29 | 89.59 |
+| D-CGFS target-push v5 topk=500 target_w=0.2 | done | 67.24 | 67.34 | 67.32 | 10.00 | 52.14 | 70.09 | 8.57 | 89.58 |
+| D-CGFS target-push v5 topk=500 target_w=0.3 | done | 67.17 | 67.24 | 67.27 | 13.33 | 55.71 | 68.38 | 10.00 | 89.62 |
+
+## Target-Push V6 Diagnostics
+
+These rows reuse the best v5 synthetic feature set and add hard-negative
+margin loss for selected target classes based on prediction breakdown.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS target-push v5 topk=500 target_w=0.3 | done | 67.17 | 67.24 | 67.27 | 13.33 | 55.71 | 68.38 | 10.00 | 89.62 |
+| D-CGFS target-push v6 hard-neg top3 m0.5 | done | 67.12 | 67.18 | 67.23 | 13.33 | 55.00 | 69.23 | 7.86 | 89.59 |
+| D-CGFS target-push v6 hard-neg top5 m0.5 | done | 66.95 | 67.05 | 67.03 | 10.00 | 52.86 | 69.23 | 10.00 | 89.57 |
+
+## Target-Push V7 Diagnostics
+
+These rows rebuild target-base pairs with multiple hard negatives per target,
+so concept masks and synthetic features are generated against fine-grained confusions.
+
+| method | status | overall_acc | macro_f1 | balanced_acc | worst_class_acc | selected_target_acc | selected_base_acc | target_to_base_rate | overall_concept_acc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SSCBM baseline | done | 57.80 | 57.23 | 57.99 | 0.00 | 19.29 | 82.91 | 48.57 | 89.72 |
+| Reweighting | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| Class-balanced loss | done | 67.31 | 67.23 | 67.42 | 3.33 | 58.57 | 70.94 | 15.71 | 89.60 |
+| D-CGFS target-push v5 topk=500 target_w=0.3 | done | 67.17 | 67.24 | 67.27 | 13.33 | 55.71 | 68.38 | 10.00 | 89.62 |
+| D-CGFS target-push v7 multi-hard top3 | done | 67.21 | 67.34 | 67.36 | 10.00 | 53.57 | 68.38 | 12.14 | 89.55 |
+
 ## Archived Diagnostics
 
 | method | overall_acc | macro_f1 | balanced_acc | worst_class_acc | target_acc | base_acc | target_to_base_rate | decision |
@@ -72,11 +197,12 @@ synthesis mechanism.
 | 7pt | SSCBM baseline | done | 61.27 | 46.39 | 47.53 | 22.00 | 61.27 | 61.11 | 23.54 | 69.81 |
 | 7pt | D-CGFS target_score_w015 | done | 66.84 | 51.77 | 50.68 | 22.22 | 66.84 | 67.20 | 20.76 | 71.38 |
 
-Cross-dataset conclusion: D-CGFS gives clear gains on CUB and 7pt, preserves the
-near-saturated PBC task performance with small balanced/worst-class improvements, and
-mainly stabilizes base classes on AwA2. The paper claim should emphasize concept-guided
-weak-class augmentation and cross-dataset robustness, while noting that gains are limited
-when the baseline is already near saturation.
+Cross-dataset conclusion: D-CGFS should be positioned as concept-guided feature-space
+augmentation that complements standard imbalance learning, not as a universal replacement
+for reweighting or class-balanced loss. Five-seed strong-baseline results show that D-CGFS
+matches or improves Reweighting on CUB, AwA2, and near-saturated PBC for overall accuracy
+and macro-F1. The 7pt result should be treated as a limitation: D-CGFS improves overall
+accuracy but hurts macro-F1, balanced accuracy, and worst-class accuracy.
 
 ## Writing Position
 

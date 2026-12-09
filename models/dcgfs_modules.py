@@ -113,3 +113,102 @@ class ConceptGatedFuser(nn.Module):
         out_feature_map = (base_feature_map * (1 - base_mask)) + fused_region
 
         return out_feature_map, gate
+
+
+def mix_discriminative_embeddings(base_embeddings, target_embeddings, concept_mask):
+    """Replace only the selected concept contexts with target contexts."""
+    mask = concept_mask.unsqueeze(-1).to(dtype=base_embeddings.dtype)
+    return base_embeddings * (1.0 - mask) + target_embeddings * mask
+
+
+def differentiable_synthetic_forward(
+        model,
+        target_images,
+        base_images,
+        target_masks,
+        base_masks,
+        target_proto,
+        base_proto,
+        concept_mask,
+        fusion_mode="old_spatial",
+        locator=None,
+        fuser=None,
+):
+    """Build a synthetic sample through the current student model.
+
+    The returned concept probabilities and task logits remain connected to both
+    source-image model forwards. ``fusion_mode='old_spatial'`` preserves the
+    legacy masked spatial fusion; ``aligned_pool`` uses the pooled target
+    concept representation before injecting it into the base region. Extra
+    source forwards do not update running statistics of a frozen backbone.
+    """
+    if fusion_mode not in {"old_spatial", "aligned_pool"}:
+        raise ValueError(f"unsupported fusion mode: {fusion_mode}")
+    locator = locator if locator is not None else ConceptLocator()
+    fuser = fuser if fuser is not None else ConceptGatedFuser()
+
+    backbone_modes = [(module, module.training) for module in model.pre_concept_model.modules()]
+    if not any(parameter.requires_grad for parameter in model.pre_concept_model.parameters()):
+        model.pre_concept_model.eval()
+    try:
+        target_result = model._forward(
+            target_images,
+            output_embeddings=True,
+            output_feature_map=True,
+        )
+        base_result = model._forward(
+            base_images,
+            output_embeddings=True,
+            output_feature_map=True,
+        )
+    finally:
+        for module, training in backbone_modes:
+            module.training = training
+    target_feature_map = target_result[-1].permute(0, 3, 1, 2)
+    base_feature_map = base_result[-1].permute(0, 3, 1, 2)
+    target_pos = target_result[-3]
+    target_neg = target_result[-2]
+    base_pos = base_result[-3]
+    base_neg = base_result[-2]
+    base_concept_probs = base_result[0]
+
+    target_localized, target_pooled = locator(target_feature_map, target_masks)
+    target_concept_features = (
+        target_pooled if fusion_mode == "aligned_pool" else target_localized
+    )
+    fused_feature_map, fusion_gate = fuser(
+        base_feature_map,
+        base_masks,
+        target_concept_features,
+        target_proto,
+        base_proto,
+        concept_mask,
+    )
+    fused_feature = fused_feature_map.permute(0, 2, 3, 1)
+    synthetic_pos = mix_discriminative_embeddings(base_pos, target_pos, concept_mask)
+    synthetic_neg = mix_discriminative_embeddings(base_neg, target_neg, concept_mask)
+    synthetic_concept_probs, legacy_task_logits = model.predict_from_features(
+        fused_feature,
+        synthetic_pos,
+        synthetic_neg,
+        base_concept_probs,
+    )
+    _, synthetic_task_logits = model.predict_from_features(
+        fused_feature,
+        synthetic_pos,
+        synthetic_neg,
+        base_concept_probs,
+        task_concept_probs=synthetic_concept_probs,
+    )
+    return {
+        "synthetic_feature": fused_feature,
+        "synthetic_concept_probs": synthetic_concept_probs,
+        "synthetic_task_logits": synthetic_task_logits,
+        "legacy_task_logits": legacy_task_logits,
+        "synthetic_pos_embeddings": synthetic_pos,
+        "synthetic_neg_embeddings": synthetic_neg,
+        "base_concept_probs": base_concept_probs,
+        "base_feature": base_result[-1],
+        "base_task_logits": base_result[3],
+        "fusion_gate": fusion_gate,
+    }

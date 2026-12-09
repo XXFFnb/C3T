@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering
+\caption{Five-seed comparison against the reweighting baseline. Values are mean $\pm$ std in percentage points; $\Delta$ denotes D-CGFS minus Reweighting.}
+\label{tab:reweight-dcgfs-main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+Dataset & Method & Overall & Macro-F1 & Bal. Acc. & Worst & Concept \\
+\midrule
+CUB & Reweighting & 69.60 $\pm$ 0.53 & 69.43 $\pm$ 0.61 & 69.70 $\pm$ 0.59 & 8.00 $\pm$ 6.91 & 90.30 $\pm$ 0.25 \\
+CUB & D-CGFS & 69.79 $\pm$ 0.85 & 69.66 $\pm$ 0.85 & 69.90 $\pm$ 0.85 & 8.67 $\pm$ 6.06 & 90.56 $\pm$ 0.08 \\
+CUB & $\Delta$ & +0.19 & +0.23 & +0.21 & +0.67 & +0.27 \\
+\midrule
+AwA2 & Reweighting & 89.88 $\pm$ 0.34 & 85.96 $\pm$ 0.60 & 85.89 $\pm$ 0.82 & 32.64 $\pm$ 2.99 & 93.42 $\pm$ 0.35 \\
+AwA2 & D-CGFS & 90.47 $\pm$ 0.27 & 86.50 $\pm$ 0.30 & 86.13 $\pm$ 0.45 & 30.51 $\pm$ 8.59 & 95.93 $\pm$ 0.16 \\
+AwA2 & $\Delta$ & +0.59 & +0.54 & +0.24 & -2.12 & +2.51 \\
+\midrule
+PBC & Reweighting & 99.63 $\pm$ 0.04 & 99.52 $\pm$ 0.06 & 99.56 $\pm$ 0.06 & 98.58 $\pm$ 0.45 & 93.11 $\pm$ 0.20 \\
+PBC & D-CGFS & 99.65 $\pm$ 0.04 & 99.55 $\pm$ 0.06 & 99.56 $\pm$ 0.06 & 98.58 $\pm$ 0.45 & 93.18 $\pm$ 0.59 \\
+PBC & $\Delta$ & +0.02 & +0.02 & +0.00 & +0.00 & +0.07 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

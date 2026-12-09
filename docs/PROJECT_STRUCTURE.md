@@ -37,6 +37,8 @@ paper_tables/7pt_seed_sweep_summary.csv
 paper_tables/7pt_labeled_ratio_sweep.csv
 paper_tables/main_component_ablation.csv
 paper_tables/cub_main_explainability.csv
+paper_tables/seed_statistics_with_ci.csv
+paper_figures/
 ```
 
 ## 根目录脚本分类
@@ -56,6 +58,9 @@ paper_tables/cub_main_explainability.csv
 | `step5_explainability_evaluation.py` | CUB 可解释性评估。 |
 | `run_problem6_experiments.py` | 实验调度入口，包含主实验、补充实验、报告生成等 group。 |
 | `summarize_problem6_results.py` | 汇总论文/报告表格。 |
+| `summarize_seed_statistics.py` | 为多 seed 结果生成 mean/std/95% CI 统计表。 |
+| `collect_seed_sweep_results.py` | 从各 seed 的 `model_summary.csv` 收集 detail/summary/CI 表。 |
+| `make_paper_visualizations.py` | 生成 CUB target-base 证据链图和合成质量分布图。 |
 
 ### 配置与公共模块
 
@@ -112,7 +117,8 @@ paper_tables/cub_main_explainability.csv
 | --- | --- |
 | `baseline/` | SSCBM 原论文、D-CGFS idea 文档和 baseline 材料。 |
 | `paper_tables/` | 论文表格、最终结果、论文初稿输入材料。 |
-| `experiment_records/` | 按日期保存的实验过程和历史探索记录。 |
+| `paper_figures/` | 论文级可视化图，包括 target-base evidence chain 和质量分布图。 |
+| `cleanup/20261104/markdown/delete_inventory.tsv` | 已归档历史 Markdown 的路径和文件清单。 |
 | `diagnostic_results/` | 诊断分析输出。 |
 | `problem6_experiment_protocol/` | 自动生成的实验命令协议。 |
 | `run_logs/` | 旧实验日志。 |
@@ -124,7 +130,7 @@ paper_tables/cub_main_explainability.csv
 | 目录 | 用途 |
 | --- | --- |
 | `checkpoints/` | baseline 和 D-CGFS 模型 checkpoint。 |
-| `generated_data/` | D-CGFS 合成特征和可视化样本。 |
+| `generated_data/` | D-CGFS 合成特征和诊断可视化样本；训练使用 `.pt` 特征，不使用图像反推结果。 |
 | `final_evaluation_results/` | step4 分类评估输出。 |
 | `explainability_results/` | step5 可解释性评估输出。 |
 
@@ -151,6 +157,24 @@ final_evaluation_results/7pt_r005_dcgfs_target_score_w015/
 final_evaluation_results/7pt_r020_dcgfs_target_score_w015/
 ```
 
+### 待补全的 AwA2/PBC 多 seed 结果
+
+调度器已经提供以下实验组：
+
+```text
+awa2_seed_sweep
+pbc_seed_sweep
+```
+
+运行后会生成：
+
+```text
+final_evaluation_results/awa2_seed*_dcgfs_target_score_w015/
+final_evaluation_results/pbc_seed*_dcgfs_target_score_w015/
+```
+
+并可用 `collect_seed_sweep_results.py` 汇总为 paper table。
+
 ### CUB 消融和强 baseline
 
 ```text
@@ -167,7 +191,7 @@ final_evaluation_results/problem6_sscbm_finetune/
 
 1. `paper_tables/`：论文初稿和最终结果依赖这里。
 2. `final_evaluation_results/`：很多结果表可以由这里重新汇总。
-3. `experiment_records/`：解释方法选择和历史探索边界。
+3. `cleanup/20261104/historical_markdown_20261104.tar.gz`：保存历史实验记录和方法探索材料。
 4. `checkpoints/` 中主实验、多 seed、标注比例相关 checkpoint。
 5. `generated_data/` 中主实验、多 seed、标注比例相关合成数据。
 6. `data/D-CGFS_Auxiliary*`：保存 target-base pair 和 mask，复现实验会用到。
